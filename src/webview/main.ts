@@ -10,6 +10,8 @@ import { addSpellWord, highlightWord, initSpell, markedWordAt, setSpellCheck, sp
 import { hasStyle, setStyle, toggleInline, type InlineStyle } from './format';
 import { handleEditKey, recordChange, resetHistory, trackHistory, type TextField } from './textHistory';
 import { readableOn, resolveTheme, THEMES, withAlpha, type Theme } from './themes';
+import { appendBlock, blockAt, codeBlocks, indentLines, indentUnit, newlineIndent, noteProse, removeBlock, replaceBlock, tidyNote, usualLang, fenceTrigger } from '../shared/code';
+import { CODE_LANGS, highlightCode, languageLabel } from './highlight';
 
 interface VsApi {
   postMessage(m: unknown): void;
@@ -37,6 +39,19 @@ let seq = 0;
 const genId = () => 'k' + (++seq).toString(36);
 
 type Pos = 'child' | 'before' | 'after' | 'parent';
+/** `index`: the block's place among the note's code blocks (for a new block, the next place). `orig`: the note when editing began. */
+interface CodeEdit {
+  id: string;
+  index: number;
+  isNew: boolean;
+  draft: string;
+  lang: string;
+  code0: string;
+  lang0: string;
+  orig: string | undefined;
+  /** Started by typing ``` in the topic's text: Backspace in the empty block goes back to that text. */
+  fromText: boolean;
+}
 type Dir = 'up' | 'down' | 'left' | 'right';
 interface DropOption {
   pos: Pos;
@@ -65,6 +80,8 @@ const S = {
   /** Topic whose image (not the topic itself) is selected: Delete removes just the image. */
   imageSel: null as string | null,
   editing: null as null | { id: string; original: string; isNew: boolean; draft: string },
+  /** A code block being edited in place on the map. */
+  codeEdit: null as CodeEdit | null,
   view: { x: 0, y: 0, s: 1 },
   boxes: new Map<string, Box>(),
   nodes: new Map<string, MindNode>(),
@@ -261,6 +278,7 @@ function loadText(text: string) {
     resetEditor();
   }
   if (S.noteId && !S.nodes.has(S.noteId)) closeNote(false);
+  if (S.codeEdit && node(S.codeEdit.id)?.note !== S.codeEdit.orig) S.codeEdit = null;
   pruneSelection();
   render();
 }
@@ -438,6 +456,11 @@ function applyTheme(th: Theme) {
     '--main-fg': th.mainFg,
     '--sub-fg': th.subFg,
     '--surface': th.surface,
+    '--code-bg': dark ? '#16181d' : '#f6f8fa',
+    '--code-fg': dark ? '#e6edf3' : '#1f2328',
+    '--code-muted': dark ? '#8b949e' : '#59636e',
+    '--code-border': dark ? 'rgba(255,255,255,.08)' : 'rgba(31,35,40,.10)',
+    '--code-hover': dark ? 'rgba(255,255,255,.08)' : 'rgba(31,35,40,.07)',
     '--sel': dark ? '#4da3ff' : '#2e8cf0',
     '--sel-soft': dark ? 'rgba(77,163,255,.35)' : 'rgba(46,140,240,.35)',
     '--ui-bg': dark ? '#2a2d35' : '#ffffff',
@@ -469,14 +492,57 @@ function topicInner(n: MindNode): string {
   if (n.task) h += `<span class="t-task${n.task === 'done' ? ' done' : ''}" data-act="task"></span>`;
   h += '<span class="t-text"></span>';
   if (n.link) h += `<span class="t-link" data-act="link" title="${escapeHtml(linkTarget(n.link))}">${icons.linkSmall}</span>`;
-  if (n.note) h += `<span class="t-note" data-act="note" title="${escapeHtml(n.note.length > 400 ? n.note.slice(0, 400) + '…' : n.note)}">${icons.noteSmall}</span>`;
+  // the code blocks of the note are on the map; the icon stands for the rest of the note
+  const prose = n.note ? noteProse(n.note) : '';
+  if (prose) h += `<span class="t-note" data-act="note" title="${escapeHtml(prose.length > 400 ? prose.slice(0, 400) + '…' : prose)}">${icons.noteSmall}</span>`;
   h += '</div>';
+  if (n.note || S.codeEdit?.id === n.id) h += codeHtml(n);
   // drag the outer edge to set the width (not for a central topic that is only the file name)
   if (canResize(n)) h += `<span class="t-resize" data-act="width" title="${escapeHtml(t('resizeHint'))}"></span>`;
   return h;
 }
 
 const canResize = (n: MindNode) => !(S.doc?.virtualRoot && n === root());
+
+/** The note's code blocks, shown under the topic text. Language and Copy show on hover; the block being edited is an editor. */
+function codeHtml(n: MindNode): string {
+  const ce = S.codeEdit?.id === n.id ? S.codeEdit : null;
+  const blocks = n.note ? codeBlocks(n.note) : [];
+  let h = '';
+  blocks.forEach((b, i) => {
+    if (ce?.index === i) return void (h += codeEditorHtml(ce));
+    if (!b.code.trim()) return;
+    const lang = b.lang ? `<span class="t-code-lang">${escapeHtml(languageLabel(b.lang))}</span>` : '';
+    h +=
+      `<div class="t-code" data-i="${i}" title="${escapeHtml(t('codeHint'))}">` +
+      `<pre><code>${highlightCode(b.code, b.lang)}</code></pre>` +
+      `<span class="t-code-bar">${lang}<button class="t-code-copy" data-act="copy-code" title="${escapeHtml(t('copyCode'))}">${icons.copy}<span>${escapeHtml(t('copy'))}</span></button></span>` +
+      '</div>';
+  });
+  if (ce && ce.index >= blocks.length) h += codeEditorHtml(ce);
+  return h;
+}
+
+/**
+ * The code editor: a transparent text box over a highlighted copy of its text, so the block keeps its look
+ * while you type in it. Under it, the language and how to finish.
+ */
+function codeEditorHtml(ce: CodeEdit): string {
+  return (
+    `<div class="t-code editing" data-i="${ce.index}">` +
+    `<div class="t-code-area"><pre><code>${codeMarkup(ce.draft, ce.lang)}</code></pre>` +
+    `<textarea class="t-code-input" spellcheck="false" autocomplete="off" autocapitalize="off" placeholder="${escapeHtml(t('codePlaceholder'))}"></textarea></div>` +
+    `<div class="t-code-foot"><input class="t-code-langin" list="tm-code-langs" spellcheck="false" autocomplete="off" placeholder="${escapeHtml(t('language'))}" value="${escapeHtml(ce.lang)}">` +
+    `<span>${escapeHtml(t('codeDoneHint').replace('{0}', keyLabel('mod+Enter')))}</span></div>` +
+    '</div>'
+  );
+}
+
+/** Highlighted copy of the code being edited; a last empty line must still take up a line, as in the text box. */
+const codeMarkup = (code: string, lang: string) => highlightCode(code, lang) + (code === '' || code.endsWith('\n') ? ' ' : '');
+
+const FENCE_HINT = /^ {0,3}(`{3}|~{3})/m;
+const hasCode = (n: MindNode | undefined) => !!n?.note && FENCE_HINT.test(n.note) && codeBlocks(n.note).some(b => b.code.trim());
 
 function ensureTopic(n: MindNode, depth: number, branch: string, th: Theme): HTMLElement {
   let el = topicEls.get(n.id);
@@ -486,7 +552,8 @@ function ensureTopic(n: MindNode, depth: number, branch: string, th: Theme): HTM
     nodesLayer.appendChild(el);
     topicEls.set(n.id, el);
   }
-  const sig = JSON.stringify([n.image?.src, n.image?.width, n.task, n.note ?? '', n.link, S.baseUri, canResize(n)]);
+  const ce = S.codeEdit?.id === n.id ? `${S.codeEdit.index}${S.codeEdit.isNew ? 'n' : ''}` : '';
+  const sig = JSON.stringify([n.image?.src, n.image?.width, n.task, n.note ?? '', n.link, S.baseUri, canResize(n), ce]);
   if (el.dataset.sig !== sig) {
     el.innerHTML = topicInner(n);
     el.dataset.sig = sig;
@@ -511,8 +578,10 @@ function ensureTopic(n: MindNode, depth: number, branch: string, th: Theme): HTM
     (editing ? ' editing' : '') +
     (n.task === 'done' ? ' task-done' : '') +
     (n.image ? ' has-img' : '') +
+    (hasCode(n) || S.codeEdit?.id === n.id ? ' has-code' : '') +
     (n.width ? ' sized' : '') +
-    (!text && !n.image ? ' empty' : '');
+    (!text && !n.image && !hasCode(n) ? ' empty' : '') +
+    (!text ? ' no-text' : '');
   // a dragged width is the most the topic may take: shorter text keeps it narrower
   el.style.maxWidth = n.width ? `${n.width}px` : '';
   el.style.setProperty('--branch', branch);
@@ -767,6 +836,7 @@ function beginEdit(id: string, mode: 'select' | 'end' | 'typed', isNew = false) 
   if (!n) return;
   closeMenu();
   if (S.noteId) closeNote(true);
+  if (S.codeEdit) commitCodeEdit();
   S.editing = { id, original: n.text, isNew, draft: n.text };
   if (mode === 'typed') S.editing.draft = editor.value;
   else editor.value = n.text;
@@ -816,6 +886,7 @@ editor.addEventListener('input', () => {
     return;
   }
   S.editing.draft = editor.value;
+  if (fenceFromText()) return;
   // Grow the hidden topic text and the text box right away, before the browser paints this keystroke;
   // the rest of the map is laid out again in the next frame.
   const el = topicEls.get(S.editing.id);
@@ -828,6 +899,22 @@ editor.addEventListener('input', () => {
   }
   scheduleRender();
 });
+
+/**
+ * ``` typed at the end of a topic's text: the marks go, the text is saved, and a new code block under the
+ * topic opens for typing. Typing ``` over a topic's text keeps that text (it does not become empty).
+ */
+function fenceFromText(): boolean {
+  const ed = S.editing;
+  const end = editor.value.length;
+  if (!ed || editor.selectionStart !== end || editor.selectionEnd !== end) return false;
+  const rest = fenceTrigger(editor.value);
+  if (rest === null) return false;
+  editor.value = rest || ed.isNew ? rest : ed.original;
+  commitEdit();
+  beginCodeEdit(ed.id, null, 'end', true);
+  return true;
+}
 
 editor.addEventListener('compositionstart', () => {
   if (!S.editing && S.focus) beginEdit(S.focus, 'typed');
@@ -1089,6 +1176,7 @@ function openNote(id: string | null = S.focus) {
   const n = node(id);
   if (!n) return;
   if (S.editing) commitEdit();
+  if (S.codeEdit) commitCodeEdit();
   closeMenu();
   S.noteId = n.id;
   noteEl.innerHTML = `
@@ -1098,12 +1186,197 @@ function openNote(id: string | null = S.focus) {
   const ta = noteEl.querySelector('textarea')!;
   ta.value = (n.note ?? '').replace(/^(\s*)\\([#\-*+])/gm, '$1$2').replace(/^(\s*\d+)\\([.)])/gm, '$1$2');
   noteEl.classList.add('open');
+  noteCodeMode();
   positionNote();
   ta.focus();
   ta.setSelectionRange(ta.value.length, ta.value.length);
   noteMarkup = '';
   decorateNote();
 }
+
+/** A note with code gets a wider editor; the panel is placed again when its size changes. */
+function noteCodeMode() {
+  const ta = noteEl.querySelector('textarea');
+  const on = !!ta && FENCE_HINT.test(ta.value);
+  if (on === noteEl.classList.contains('code')) return;
+  noteEl.classList.toggle('code', on);
+  positionNote();
+}
+
+/** Toolbar "Code": edit the topic's first code block, or add one. */
+function insertCode(id: string | null = S.focus) {
+  const n = node(id);
+  if (!n) return;
+  const first = n.note ? codeBlocks(n.note).findIndex(b => b.code.trim()) : -1;
+  beginCodeEdit(n.id, first >= 0 ? first : null);
+}
+
+const codeEditEl = () => (S.codeEdit ? topicEls.get(S.codeEdit.id)?.querySelector<HTMLElement>('.t-code.editing') ?? null : null);
+const codeInput = () => codeEditEl()?.querySelector<HTMLTextAreaElement>('.t-code-input') ?? null;
+
+/**
+ * Edit a code block in place on the map. `index`: the block, or null for a new block (in the language used
+ * last in the file) after the topic's other code. `caret`: where the cursor goes.
+ */
+function beginCodeEdit(id: string, index: number | null, caret: number | 'end' = 'end', fromText = false) {
+  const n = node(id);
+  if (!n) return;
+  closeMenu();
+  if (S.editing) commitEdit();
+  if (S.noteId) closeNote(true);
+  if (S.codeEdit) commitCodeEdit();
+  const blocks = n.note ? codeBlocks(n.note) : [];
+  const b = index === null ? undefined : blocks[index];
+  let lang = b?.lang ?? '';
+  if (!b) {
+    const notes: (string | undefined)[] = [];
+    walk(root(), x => void notes.push(x.note));
+    lang = usualLang(notes);
+  }
+  const code = b?.code ?? '';
+  S.codeEdit = { id, index: b ? index! : blocks.length, isNew: !b, draft: code, lang, code0: code, lang0: b?.lang ?? '', orig: n.note, fromText };
+  setSelection([id], false);
+  render();
+  const ta = codeInput();
+  if (!ta) return;
+  ta.value = code;
+  ta.focus({ preventScroll: true });
+  const at = caret === 'end' ? code.length : Math.max(0, Math.min(caret, code.length));
+  ta.setSelectionRange(at, at);
+  ensureVisible(id);
+}
+
+/** Write the edited code into the note: one document edit, none when nothing changed; an empty block goes away. */
+function commitCodeEdit() {
+  const ce = S.codeEdit;
+  if (!ce) return;
+  S.codeEdit = null;
+  const n = node(ce.id);
+  const code = ce.draft.replace(/\r/g, '').replace(/\s+$/, '');
+  const lang = ce.lang.trim();
+  if (!n || (code === ce.code0.replace(/\s+$/, '') && lang === ce.lang0 && !(ce.isNew && !code))) {
+    render();
+    return focusEditor();
+  }
+  const note = n.note ?? '';
+  const next = !code ? (ce.isNew ? note : removeBlock(note, ce.index)) : ce.isNew ? appendBlock(note, code, lang) : replaceBlock(note, ce.index, code, lang);
+  const v = escapeNote(tidyNote(next)).replace(/\s+$/, '');
+  const value = v.trim() ? v : undefined;
+  if (value !== n.note) {
+    n.note = value;
+    commit([n.id]);
+  } else render();
+  focusEditor();
+}
+
+/** Copy one code block of a topic, without its fences. */
+function copyCodeBlock(id: string, i: number): boolean {
+  const n = node(id);
+  const b = n?.note ? codeBlocks(n.note)[i] : undefined;
+  if (!b) return false;
+  writeClipboard(b.code);
+  return true;
+}
+
+function deleteCodeBlock(id: string, i: number) {
+  const n = node(id);
+  if (!n?.note) return;
+  const v = escapeNote(tidyNote(removeBlock(n.note, i))).replace(/\s+$/, '');
+  n.note = v.trim() ? v : undefined;
+  commit([id]);
+}
+
+function codeMenu(id: string, i: number): MenuItem[] {
+  return [
+    { label: t('editCode'), key: t('doubleClick'), run: () => beginCodeEdit(id, i) },
+    { label: t('copyCode'), run: () => void copyCodeBlock(id, i) },
+    '-',
+    { label: t('deleteCode'), run: () => deleteCodeBlock(id, i) },
+  ];
+}
+
+/** Text offset in a code block under a point (where a double-click puts the cursor), or its end. */
+function codeOffsetAt(block: HTMLElement, x: number, y: number): number | 'end' {
+  const code = block.querySelector('code');
+  const r = document.caretRangeFromPoint?.(x, y);
+  if (!code || !r || !code.contains(r.startContainer)) return 'end';
+  const before = document.createRange();
+  before.setStart(code, 0);
+  before.setEnd(r.startContainer, r.startOffset);
+  return before.toString().length;
+}
+
+// typing in the code editor: keep its highlighted copy and the map's layout in step
+nodesLayer.addEventListener('input', e => {
+  const ce = S.codeEdit;
+  const el = e.target as HTMLElement;
+  if (!ce || !el.closest('.t-code.editing')) return;
+  if (el.classList.contains('t-code-input')) ce.draft = (el as HTMLTextAreaElement).value;
+  else if (el.classList.contains('t-code-langin')) ce.lang = (el as HTMLInputElement).value.trim();
+  else return;
+  const code = codeEditEl()?.querySelector('code');
+  if (code) code.innerHTML = codeMarkup(ce.draft, ce.lang);
+  scheduleRender();
+});
+
+nodesLayer.addEventListener('keydown', e => {
+  const el = e.target as HTMLElement;
+  if (!S.codeEdit || !el.closest('.t-code.editing')) return;
+  e.stopPropagation();
+  if (e.isComposing || e.keyCode === 229) return;
+  const mod = isMac ? e.metaKey : e.ctrlKey;
+  if (e.key === 'Escape' || (e.key === 'Enter' && mod)) {
+    e.preventDefault();
+    return commitCodeEdit();
+  }
+  if (el instanceof HTMLInputElement) {
+    // the language field: Enter goes back to the code
+    if (e.key === 'Enter') {
+      e.preventDefault();
+      codeInput()?.focus();
+    } else handleEditKey(e, el, mod);
+    return;
+  }
+  const ta = el as HTMLTextAreaElement;
+  if (handleEditKey(e, ta, mod) || mod || e.altKey) return;
+  // Backspace in an empty block removes it; one just made from ``` goes back to the topic's text
+  if (e.key === 'Backspace' && !ta.value) {
+    e.preventDefault();
+    const { id, fromText } = S.codeEdit;
+    commitCodeEdit();
+    if (fromText) beginEdit(id, 'end');
+    return;
+  }
+  const unit = indentUnit(ta.value);
+  if (e.key === 'Tab') {
+    e.preventDefault();
+    recordChange(ta, 'other');
+    const r = indentLines(ta.value, ta.selectionStart, ta.selectionEnd, unit, e.shiftKey);
+    ta.value = r.text;
+    ta.setSelectionRange(r.start, r.end);
+    ta.dispatchEvent(new Event('input', { bubbles: true }));
+  } else if (e.key === 'Enter' && !e.shiftKey) {
+    e.preventDefault();
+    recordChange(ta, 'other');
+    ta.setRangeText(newlineIndent(ta.value, ta.selectionStart, unit, S.codeEdit?.lang), ta.selectionStart, ta.selectionEnd, 'end');
+    ta.dispatchEvent(new Event('input', { bubbles: true }));
+  }
+});
+
+// leaving the code editor (not for its own language field, and not when the whole window loses focus) saves it
+nodesLayer.addEventListener('focusout', e => {
+  const box = codeEditEl();
+  if (!S.codeEdit || !box || (e.relatedTarget instanceof Node && box.contains(e.relatedTarget))) return;
+  setTimeout(() => {
+    const b = codeEditEl();
+    if (S.codeEdit && !(b && b.contains(document.activeElement))) commitCodeEdit();
+  }, 0);
+});
+
+const langList = document.createElement('datalist');
+langList.id = 'tm-code-langs';
+langList.innerHTML = CODE_LANGS.map(l => `<option value="${l}"></option>`).join('');
+document.body.appendChild(langList);
 
 let noteMarkup = '';
 /** Draw the marks under the misspelled words of the open note: a transparent copy of its text over the text box. */
@@ -1127,7 +1400,7 @@ function closeNote(save: boolean) {
   noteEl.classList.remove('open');
   if (save && ta) {
     const n = node(id);
-    const v = ta.value.replace(/\s+$/, '');
+    const v = tidyNote(ta.value).replace(/\s+$/, '');
     const next = v.trim() ? escapeNote(v) : undefined;
     if (n && next !== n.note) {
       n.note = next;
@@ -1156,7 +1429,10 @@ function positionNote() {
 }
 
 noteEl.addEventListener('mousedown', e => e.stopPropagation());
-noteEl.addEventListener('input', decorateNote);
+noteEl.addEventListener('input', () => {
+  decorateNote();
+  noteCodeMode();
+});
 noteEl.addEventListener('scroll', decorateNote, true);
 noteEl.addEventListener('click', e => {
   const act = (e.target as HTMLElement).closest<HTMLElement>('[data-act]')?.dataset.act;
@@ -1169,6 +1445,7 @@ noteEl.addEventListener('keydown', e => {
     e.stopPropagation();
     closeNote(true);
   } else if (e.target instanceof HTMLTextAreaElement) {
+    if (codeKey(e, e.target, mod)) return;
     const style = styleKey(e, mod);
     if (!style) return handleEditKey(e, e.target, mod);
     e.preventDefault();
@@ -1176,6 +1453,32 @@ noteEl.addEventListener('keydown', e => {
     styleField(e.target, style);
   }
 });
+
+/** Tab, Shift+Tab and Enter inside a code block of the note behave as in a code editor. */
+function codeKey(e: KeyboardEvent, ta: HTMLTextAreaElement, mod: boolean): boolean {
+  if (e.isComposing || mod || e.altKey) return false;
+  if (e.key !== 'Tab' && !(e.key === 'Enter' && !e.shiftKey)) return false;
+  const start = ta.selectionStart;
+  const end = ta.selectionEnd;
+  const b = blockAt(ta.value, start);
+  // only inside the code itself (the fence lines are Markdown), and a selection must stay in the block
+  if (!b || end > b.to) return false;
+  e.preventDefault();
+  e.stopPropagation();
+  const unit = indentUnit(b.code);
+  recordChange(ta, 'other');
+  if (e.key === 'Tab') {
+    const r = indentLines(ta.value, start, end, unit, e.shiftKey);
+    ta.value = r.text;
+    ta.setSelectionRange(r.start, r.end);
+  } else {
+    const ins = newlineIndent(ta.value, start, unit, b.lang);
+    ta.value = ta.value.slice(0, start) + ins + ta.value.slice(end);
+    ta.setSelectionRange(start + ins.length, start + ins.length);
+  }
+  ta.dispatchEvent(new Event('input', { bubbles: true }));
+  return true;
+}
 
 // ---------------------------------------------------------------- topic links (Cmd+K)
 
@@ -1295,6 +1598,7 @@ function buildChrome() {
     tbButton('image', icons.image, t('image'), `${t('insertImage')} (${keyLabel('mod+shift+I')})`),
     tbButton('link', icons.link, t('link'), `${t('addLink')} (${keyLabel('mod+K')})`),
     tbButton('note', icons.note, t('note'), `${t('editNote')} (F4)`),
+    tbButton('code', icons.code, t('code'), t('insertCode')),
     tbButton('task', icons.task, t('task'), t('toggleTask')),
     '<span class="tb-sep"></span>',
     tbButton('expand-all', icons.expandAll, t('expandAll'), t('expandAll')),
@@ -1329,7 +1633,11 @@ function updateToolbar() {
     if (act === 'collapse-all') b.disabled = !anyExpanded;
     if (act === 'format') b.classList.toggle('on', S.formatOpen);
     if (act === 'topic') b.disabled = !n;
-    if (act === 'note') b.classList.toggle('on', !!n?.note);
+    if (act === 'note') b.classList.toggle('on', !!n?.note && !!noteProse(n.note));
+    if (act === 'code') {
+      b.classList.toggle('on', hasCode(n));
+      b.title = hasCode(n) ? t('editCode') : t('insertCode');
+    }
     if (act === 'task') b.classList.toggle('on', !!n?.task);
     if (act === 'image') b.classList.toggle('on', !!n?.image);
     if (act === 'link') b.classList.toggle('on', !!n?.link);
@@ -1350,6 +1658,9 @@ function toolbarAction(act: string) {
       return openLinkEditor();
     case 'note':
       return S.noteId ? closeNote(true) : openNote(id);
+    case 'code':
+      if (S.noteId) closeNote(true);
+      return insertCode(id);
     case 'task':
       return toggleTask(topLevelSelection());
     case 'expand-all':
@@ -1376,6 +1687,7 @@ for (const bar of [toolbar, zoombar]) {
     e.preventDefault();
     e.stopPropagation();
     if (S.editing) commitEdit();
+    if (S.codeEdit) commitCodeEdit();
   });
   bar.addEventListener('click', e => {
     const act = (e.target as HTMLElement).closest<HTMLElement>('[data-act]')?.dataset.act;
@@ -1638,6 +1950,7 @@ function topicMenu(id: string): MenuItem[] {
     { label: t('insertImage'), key: `${keyLabel('mod+shift+I')}`, run: () => insertImage(id) },
     ...(n.image ? [{ label: t('removeImage'), run: () => removeImage(id) }] : []),
     { label: t('editNote'), key: 'F4', run: () => openNote(id) },
+    { label: t('insertCode'), run: () => beginCodeEdit(id, null) },
     { label: n.link ? t('editLink') : t('addLink'), key: `${keyLabel('mod+K')}`, run: () => openLinkEditor(id) },
     ...(n.link
       ? [
@@ -1744,6 +2057,19 @@ function writeClipboard(text: string) {
   });
 }
 let pendingCopy: string | null = null;
+
+/** The Copy button on a code block: copy it and say so on the button for a moment. */
+function copyCode(id: string, el: HTMLElement) {
+  if (!copyCodeBlock(id, Number(el.dataset.i))) return;
+  const label = el.querySelector('.t-code-copy span');
+  if (!label) return;
+  el.classList.add('copied');
+  label.textContent = t('copied');
+  setTimeout(() => {
+    el.classList.remove('copied');
+    label.textContent = t('copy');
+  }, 1200);
+}
 
 // ---------------------------------------------------------------- keyboard
 
@@ -2016,7 +2342,9 @@ let rightButtonAt = 0;
 
 viewport.addEventListener('mousedown', e => {
   if (e.target === editor && S.editing) return;
+  if ((e.target as HTMLElement).closest('.t-code.editing')) return;
   closeMenu();
+  if (S.codeEdit) commitCodeEdit();
   if (S.noteId) closeNote(true);
   closeLinkEditor(false);
   const target = e.target as HTMLElement;
@@ -2053,6 +2381,7 @@ viewport.addEventListener('mousedown', e => {
   const act = target.closest<HTMLElement>('[data-act]')?.dataset.act;
   if (act === 'task') return toggleTaskDone(id);
   if (act === 'link') return openTopicLink(node(id)!);
+  if (act === 'copy-code') return copyCode(id, target.closest<HTMLElement>('.t-code')!);
   if (act === 'note') {
     select(id);
     return openNote(id);
@@ -2465,6 +2794,9 @@ viewport.addEventListener('dblclick', e => {
   if (!n) return;
   if (target.classList.contains('t-img') && n.image) return post({ type: 'openImage', src: n.image.src });
   if (target.classList.contains('t-resize')) return resetWidth(n.id);
+  if (target.closest('.t-code-bar, .t-code.editing')) return;
+  const code = target.closest<HTMLElement>('.t-code');
+  if (code) return beginCodeEdit(n.id, Number(code.dataset.i), codeOffsetAt(code, e.clientX, e.clientY));
   beginEdit(n.id, 'select');
 });
 
@@ -2489,10 +2821,15 @@ function openContextMenu(clientX: number, clientY: number, target: HTMLElement) 
   const r = viewport.getBoundingClientRect();
   const x = clientX - r.left;
   const y = clientY - r.top;
+  const code = target.closest<HTMLElement>('.t-code');
   if (topic && target.closest('.t-img')) {
     const id = topic.dataset.id!;
     selectImage(id);
     showMenu(x, y, imageMenu(id));
+  } else if (topic && code) {
+    const id = topic.dataset.id!;
+    if (!S.sel.has(id) || S.imageSel) select(id);
+    showMenu(x, y, codeMenu(id, Number(code.dataset.i)));
   } else if (topic) {
     const id = topic.dataset.id!;
     if (!S.sel.has(id) || S.imageSel) select(id);
@@ -2501,6 +2838,8 @@ function openContextMenu(clientX: number, clientY: number, target: HTMLElement) 
 }
 
 viewport.addEventListener('contextmenu', e => {
+  // in the code editor: the webview's own Cut / Copy / Paste menu
+  if ((e.target as HTMLElement).closest('.t-code.editing')) return;
   e.preventDefault();
   if (gesture?.kind === 'pan' || performance.now() - rightButtonAt < 800) return; // handled on mouse up
   // keyboard menu key: open for the selected topic

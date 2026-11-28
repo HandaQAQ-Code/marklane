@@ -999,6 +999,276 @@ button {
   z-index: 30;
 }
 
+/* code blocks of the topic's note, under the topic text; a subtopic's text then lines up with the code */
+.topic.dn.has-code {
+  align-items: flex-start;
+}
+
+.topic.dn.left.has-code {
+  align-items: flex-end;
+}
+
+/* a topic that is only code: no empty text line above it (unless it is being edited or has icons) */
+.topic.has-code.no-text:not(.editing) .t-row:not(:has(.t-task, .t-link, .t-note)) {
+  display: none;
+}
+
+/* code blocks of the topic's note, under the topic text */
+.t-code {
+  position: relative;
+  align-self: stretch;
+  min-width: 0;
+  border: 1px solid var(--code-border);
+  border-radius: 6px;
+  background: var(--code-bg);
+  color: var(--code-fg);
+  text-align: left;
+  font-weight: 400;
+}
+
+.t-code pre {
+  margin: 0;
+  /* wraps instead of scrolling: the wheel pans the map */
+  max-width: 88ch;
+  padding: 6px 10px;
+  font: 12px/1.5 var(--mono);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  tab-size: 4;
+}
+
+.topic.sized .t-code pre {
+  max-width: none;
+}
+
+/* language and Copy: only on hover, over the end of the first line */
+.t-code-bar {
+  position: absolute;
+  top: 3px;
+  right: 3px;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  padding-left: 7px;
+  border-radius: 5px;
+  background: var(--code-bg);
+  color: var(--code-muted);
+  font: 11px/1 var(--font);
+  opacity: 0;
+  transition: opacity 0.12s;
+  pointer-events: none;
+}
+
+.t-code:hover .t-code-bar,
+.t-code.copied .t-code-bar {
+  opacity: 1;
+  pointer-events: auto;
+}
+
+#app.dragging .t-code-bar {
+  display: none;
+}
+
+/* editing a code block in place: a transparent text box over a highlighted copy of its text, with the
+   same font, padding and wrapping, so the block looks the same while you type */
+.t-code.editing {
+  border-color: var(--sel);
+  cursor: text;
+}
+
+.t-code-area {
+  position: relative;
+}
+
+.t-code.editing pre {
+  min-width: 28ch;
+}
+
+.t-code-input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  box-sizing: border-box;
+  margin: 0;
+  padding: 6px 10px;
+  border: 0;
+  outline: none;
+  resize: none;
+  overflow: hidden;
+  background: transparent;
+  color: transparent;
+  -webkit-text-fill-color: transparent;
+  caret-color: var(--code-fg);
+  font: 12px/1.5 var(--mono);
+  letter-spacing: normal;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  word-break: normal;
+  tab-size: 4;
+}
+
+.t-code-input::placeholder {
+  color: var(--code-muted);
+  -webkit-text-fill-color: var(--code-muted);
+}
+
+.t-code-input::selection {
+  background: var(--sel-soft);
+}
+
+.t-code-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 0 8px 5px 10px;
+  color: var(--code-muted);
+  font: 11px/1.4 var(--font);
+  white-space: nowrap;
+}
+
+.t-code-langin {
+  width: 11ch;
+  padding: 2px 6px;
+  border: 1px solid var(--code-border);
+  border-radius: 4px;
+  outline: none;
+  background: transparent;
+  color: var(--code-fg);
+  font: 11px/1.4 var(--mono);
+}
+
+.t-code-langin:focus {
+  border-color: var(--sel);
+}
+
+.t-code-copy {
+  display: flex;
+  align-items: center;
+  gap: 3px;
+  padding: 3px 6px;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+
+.t-code-copy:hover {
+  background: var(--code-hover);
+  color: var(--code-fg);
+}
+
+.t-code-copy svg {
+  width: 12px;
+  height: 12px;
+}
+
+.t-code.copied .t-code-copy {
+  color: var(--sel);
+}
+
+/* highlight.js tokens: GitHub light / dark colors */
+#app {
+  --hl-keyword: #cf222e;
+  --hl-title: #8250df;
+  --hl-number: #0550ae;
+  --hl-string: #0a3069;
+  --hl-builtin: #953800;
+  --hl-comment: #6e7781;
+  --hl-name: #116329;
+  --hl-add-bg: #dafbe1;
+  --hl-del-bg: #ffebe9;
+}
+
+#app.dark {
+  --hl-keyword: #ff7b72;
+  --hl-title: #d2a8ff;
+  --hl-number: #79c0ff;
+  --hl-string: #a5d6ff;
+  --hl-builtin: #ffa657;
+  --hl-comment: #8b949e;
+  --hl-name: #7ee787;
+  --hl-add-bg: rgba(46, 160, 67, 0.2);
+  --hl-del-bg: rgba(248, 81, 73, 0.2);
+}
+
+.hljs-keyword,
+.hljs-doctag,
+.hljs-template-tag,
+.hljs-template-variable,
+.hljs-type,
+.hljs-variable.language_ {
+  color: var(--hl-keyword);
+}
+
+.hljs-title,
+.hljs-title.class_,
+.hljs-title.function_ {
+  color: var(--hl-title);
+}
+
+.hljs-attr,
+.hljs-attribute,
+.hljs-literal,
+.hljs-meta,
+.hljs-number,
+.hljs-operator,
+.hljs-variable,
+.hljs-selector-attr,
+.hljs-selector-class,
+.hljs-selector-id,
+.hljs-section {
+  color: var(--hl-number);
+}
+
+.hljs-string,
+.hljs-regexp,
+.hljs-meta .hljs-string {
+  color: var(--hl-string);
+}
+
+.hljs-built_in,
+.hljs-symbol,
+.hljs-bullet,
+.hljs-params .hljs-built_in {
+  color: var(--hl-builtin);
+}
+
+.hljs-comment,
+.hljs-code,
+.hljs-formula,
+.hljs-quote {
+  color: var(--hl-comment);
+}
+
+.hljs-name,
+.hljs-selector-tag,
+.hljs-selector-pseudo {
+  color: var(--hl-name);
+}
+
+.hljs-section,
+.hljs-strong {
+  font-weight: 600;
+}
+
+.hljs-emphasis {
+  font-style: italic;
+}
+
+.hljs-addition {
+  color: var(--hl-name);
+  background: var(--hl-add-bg);
+}
+
+.hljs-deletion {
+  color: var(--hl-keyword);
+  background: var(--hl-del-bg);
+}
+
 #note {
   display: none;
   flex-direction: column;
@@ -1011,6 +1281,12 @@ button {
 
 #note.open {
   display: flex;
+}
+
+/* a note with code: room for about 80 columns */
+#note.code {
+  width: 580px;
+  height: 340px;
 }
 
 .note-head {

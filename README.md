@@ -18,6 +18,7 @@ The `.md` file stays the source of truth. Every change you make in the map (addi
 - **Box selection** and group actions: move, delete, copy, fold, link or tick several topics at once.
 - **Images** inside topics: insert from a file, paste a screenshot, drop a file, resize by dragging.
 - **Notes, task checkboxes, links** (`Cmd+K`) and inline formatting (bold, italic, code, links).
+- **Code blocks on the map:** a fenced code block in a topic's note is shown under the topic, syntax-highlighted, with a Copy button.
 - **Spell check** for English while you edit a topic or a note, with suggestions and your own word list. It works offline.
 - **Structures:** mind map, logic chart (right or left) and org chart. **Themes:** Rainbow, Fresh, Business, Ink, Midnight, or Auto to follow VS Code's light / dark theme. Curved, elbow or straight branch lines.
 - **Side-by-side source:** the selected topic and the cursor in the Markdown editor follow each other.
@@ -65,6 +66,7 @@ code --install-extension thinkmark-*.vsix
 | Sub-headings | Subtopics, nested by level |
 | List items, nested by indentation | Subtopics of the heading or item above |
 | Paragraphs, code blocks, tables, quotes | The topic's note |
+| Fenced code blocks in the note | Also shown on the map, under the topic text |
 | The first image on a topic line | Topic image; an optional width is stored after the alt text, e.g. `architecture\|240` |
 | A topic line that is a single Markdown link | Topic link |
 | `- [ ] task` / `- [x] done` | Task checkbox |
@@ -124,6 +126,7 @@ Shortcuts are shown for macOS. On Windows and Linux, use `Ctrl` instead of `Cmd`
 | Topic width | Drag the topic's outer edge (the left edge for topics left of the center) to set the width its text wraps at; shorter text keeps the topic narrower. Double-click the edge or right-click → Reset Width to go back to the default |
 | Link | `Cmd+K` |
 | Note | `F4` |
+| Code block | **Code** in the toolbar, or right-click → **Insert Code Block**; double-click a code block to edit it in place, `Esc` to finish |
 | Insert image | `Shift+Cmd+I` |
 | Copy / cut / paste topics | `Cmd+C` / `Cmd+X` / `Cmd+V` (as a Markdown list) |
 | Undo / redo | `Cmd+Z` / `Shift+Cmd+Z` |
@@ -160,6 +163,29 @@ Dropping onto the topic itself also makes it a subtopic. Next to the central top
 - Paste an image from the clipboard, or drop image files onto a topic (hold `Shift` while dropping from the file manager).
 - Click an image to select it: drag the handle to resize, press `Delete` to remove it from the topic, or right-click for more options. Double-click to open it.
 - Removing an image from a topic leaves the file in place. **Thinkmark: Clean Up Unused Images…** lists the images that no Markdown, HTML or text file in the workspace refers to, and moves the ones you select to the Trash.
+
+### Code blocks
+
+A fenced code block (```` ``` ```` or `~~~`) in a topic's note is drawn on the map under the topic text, highlighted for its language: write the language after the fence, e.g. ```` ```python ````. A block without a language is shown as plain text. Long lines wrap; a topic with a dragged width wraps its code at that width.
+
+````markdown
+- Training loop
+  ```python
+  for epoch in range(500):
+      optimizer.zero_grad()
+      loss = loss_fn(model(x), y)
+      loss.backward()
+      optimizer.step()
+  ```
+````
+
+- **Edit in place:** double-click a code block and type right in it; the cursor lands where you clicked, the highlighting follows as you type and the map makes room. The language is in a field under the code. `Esc`, `Cmd+Enter` or a click elsewhere on the map finishes and saves; switching to another app does not.
+- While editing, `Tab` / `Shift+Tab` indent and outdent (the selected lines, or up to the next indent stop), and `Enter` keeps the indentation, one level deeper after an opening bracket (and after `:` in Python and YAML). `Cmd+Z` undoes inside the block.
+- **Type ```` ``` ```` while editing a topic's text** (with a Chinese input method, `···` or `｀｀｀` work too) and the marks turn into a code block under the topic, ready for typing; `Backspace` in that empty block goes back to the text. Typed over a whole topic, its text stays; on a new topic, you get a topic that is only code.
+- **Code** in the toolbar edits the topic's first block, or adds one; right-click a topic → **Insert Code Block** always adds one after its other code. A new block starts in the language used most in the file (there is no guessing from the code: on short snippets it is mostly wrong). A block left empty is removed when you finish.
+- Right-click a code block to edit, copy or delete it. Rest the mouse on a block to see its language and a **Copy** button, which copies the code without the fences.
+- Code that holds a ```` ``` ```` line gets a longer fence, so it cannot end the block early.
+- The note icon on the topic stands for the rest of the note; a note that is only code shows no icon. The note editor (`F4`) still edits the whole note, code included: there an empty block is removed and a block left without its closing fence gets one when the note closes.
 
 ### Links
 
@@ -206,4 +232,4 @@ Project layout:
 
 [MIT](LICENSE)
 
-Spell checking uses [nspell](https://github.com/wooorm/nspell) (MIT) and the en-US Hunspell dictionary from [SCOWL](http://wordlist.aspell.net) (MIT and BSD), packaged as [dictionary-en](https://github.com/wooorm/dictionaries). Their license texts ship with the extension in `dist/THIRD-PARTY-LICENSES.txt`.
+Spell checking uses [nspell](https://github.com/wooorm/nspell) (MIT) and the en-US Hunspell dictionary from [SCOWL](http://wordlist.aspell.net) (MIT and BSD), packaged as [dictionary-en](https://github.com/wooorm/dictionaries). Code blocks are highlighted with [highlight.js](https://highlightjs.org) (BSD-3-Clause). Their license texts ship with the extension in `dist/THIRD-PARTY-LICENSES.txt`.
