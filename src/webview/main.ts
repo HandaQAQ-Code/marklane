@@ -1380,7 +1380,7 @@ for (const bar of [toolbar, zoombar]) {
   bar.addEventListener('click', e => {
     const act = (e.target as HTMLElement).closest<HTMLElement>('[data-act]')?.dataset.act;
     if (act) toolbarAction(act);
-    focusEditor();
+    if (!typingElsewhere()) focusEditor();
   });
 }
 
