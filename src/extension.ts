@@ -1,4 +1,5 @@
 import * as vscode from 'vscode';
+import { forgetApiKey, initAi } from './ai';
 import { ImageCleanup } from './imageCleanup';
 import { liveSessions, MindmapEditorProvider, VIEW_TYPES } from './mindmapEditor';
 
@@ -17,6 +18,7 @@ const TEMPLATE = `# Central Topic
 export function activate(context: vscode.ExtensionContext) {
   // tests set THINKMARK_TEST_NO_TRASH so they don't fill the real Trash
   const cleanup = new ImageCleanup(process.env.THINKMARK_TEST_NO_TRASH !== '1');
+  initAi(context.secrets, context.globalState);
   const { provider, disposable } = MindmapEditorProvider.register(context);
   context.subscriptions.push(disposable);
 
@@ -44,6 +46,10 @@ export function activate(context: vscode.ExtensionContext) {
     vscode.commands.registerCommand('thinkmark.cleanupImages', (uri?: vscode.Uri) =>
       cleanup.cleanupCommand(uri instanceof vscode.Uri ? uri : vscode.window.activeTextEditor?.document.uri ?? provider.activeDocument?.uri),
     ),
+    vscode.commands.registerCommand('thinkmark.forgetApiKey', async () => {
+      await forgetApiKey();
+      vscode.window.showInformationMessage('Thinkmark: the Anthropic API key for Ask AI has been removed.');
+    }),
     vscode.commands.registerCommand('thinkmark.newMindMap', async () => {
       const folder = vscode.workspace.workspaceFolders?.[0]?.uri;
       const uri = await vscode.window.showSaveDialog({

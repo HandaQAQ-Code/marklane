@@ -92,6 +92,11 @@
         "command": "thinkmark.newMindMap",
         "title": "New Mind Map…",
         "category": "Thinkmark"
+      },
+      {
+        "command": "thinkmark.forgetApiKey",
+        "title": "Forget the Anthropic API Key for Ask AI",
+        "category": "Thinkmark"
       }
     ],
     "menus": {
@@ -220,6 +225,43 @@
           },
           "default": [],
           "markdownDescription": "Words the spell checker accepts in addition to its dictionary. **Add to Dictionary** in the map adds words here. A lower-case word also covers its capitalized form."
+        },
+        "thinkmark.ai.provider": {
+          "type": "string",
+          "enum": ["auto", "claude", "codex", "anthropic"],
+          "enumDescriptions": [
+            "Claude Code if it is installed and signed in, then Codex, then the Anthropic API with your key.",
+            "Only Claude Code (the claude command, on your Claude login).",
+            "Only Codex (the codex command, on your ChatGPT login).",
+            "Only the Anthropic API, with a key you enter."
+          ],
+          "default": "auto",
+          "markdownDescription": "Who answers **Ask AI**. In `auto`, the next one is tried when one is not installed, not signed in or out of usage."
+        },
+        "thinkmark.ai.claudeModel": {
+          "type": "string",
+          "default": "",
+          "markdownDescription": "Model for Claude Code, passed as `--model` (e.g. `sonnet`, `opus`). Empty: Claude Code's default."
+        },
+        "thinkmark.ai.gptModel": {
+          "type": "string",
+          "default": "",
+          "markdownDescription": "Model for Codex, passed as `-m`. Empty: Codex's default."
+        },
+        "thinkmark.ai.apiModel": {
+          "type": "string",
+          "default": "claude-opus-5-5",
+          "markdownDescription": "Model for the Anthropic API."
+        },
+        "thinkmark.ai.claudePath": {
+          "type": "string",
+          "default": "",
+          "markdownDescription": "Path of the Claude Code command (`claude`). Empty: found in the usual install places and on the PATH."
+        },
+        "thinkmark.ai.codexPath": {
+          "type": "string",
+          "default": "",
+          "markdownDescription": "Path of the Codex command (`codex`). Empty: the VS Code Codex extension's copy, the Codex app's, or the one on the PATH."
         }
       }
     }
@@ -235,6 +277,7 @@
     "harness": "node esbuild.mjs && echo \"open http://127.0.0.1:8765/dev/harness.html\" && python3 -m http.server 8765 --bind 127.0.0.1"
   },
   "devDependencies": {
+    "@anthropic-ai/sdk": "^1.14.0",
     "@types/node": "^20.11.0",
     "@types/vscode": "^1.80.0",
     "@vscode/vsce": "^4.1.0",

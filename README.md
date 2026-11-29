@@ -17,8 +17,9 @@ The `.md` file stays the source of truth. Every change you make in the map (addi
 - **Drag and drop** with explicit placement: drop above, below, as a subtopic or as a new parent.
 - **Box selection** and group actions: move, delete, copy, fold, link or tick several topics at once.
 - **Images** inside topics: insert from a file, paste a screenshot, drop a file, resize by dragging.
-- **Notes, task checkboxes, links** (`Cmd+K`) and inline formatting (bold, italic, code, links).
-- **Code blocks on the map:** a fenced code block in a topic's note is shown under the topic, syntax-highlighted, with a Copy button.
+- **Notes** as yellow stickies: rest the mouse on a topic's note icon to read the note (rendered, code highlighted), click the icon to edit it. **Task checkboxes, links** (`Cmd+K`) and inline formatting (bold, italic, code, links).
+- **Ask AI** (at the right end of the toolbar, or right-click a topic): ask about the topic and get an answer plus one suggested change to it, shown as a diff you can apply. Runs on your own Claude Code or Codex login, or an Anthropic API key.
+- **Code blocks on the map:** a note that is only code is shown under its topic, syntax-highlighted, with a Copy button.
 - **Spell check** for English while you edit a topic or a note, with suggestions and your own word list. It works offline.
 - **Structures:** mind map, logic chart (right or left) and org chart. **Themes:** Rainbow, Fresh, Business, Ink, Midnight, or Auto to follow VS Code's light / dark theme. Curved, elbow or straight branch lines.
 - **Side-by-side source:** the selected topic and the cursor in the Markdown editor follow each other.
@@ -66,7 +67,7 @@ code --install-extension thinkmark-*.vsix
 | Sub-headings | Subtopics, nested by level |
 | List items, nested by indentation | Subtopics of the heading or item above |
 | Paragraphs, code blocks, tables, quotes | The topic's note |
-| Fenced code blocks in the note | Also shown on the map, under the topic text |
+| A note that is only fenced code | Shown on the map, under the topic text |
 | The first image on a topic line | Topic image; an optional width is stored after the alt text, e.g. `architecture\|240` |
 | A topic line that is a single Markdown link | Topic link |
 | `- [ ] task` / `- [x] done` | Task checkbox |
@@ -164,9 +165,25 @@ Dropping onto the topic itself also makes it a subtopic. Next to the central top
 - Click an image to select it: drag the handle to resize, press `Delete` to remove it from the topic, or right-click for more options. Double-click to open it.
 - Removing an image from a topic leaves the file in place. **Thinkmark: Clean Up Unused Images…** lists the images that no Markdown, HTML or text file in the workspace refers to, and moves the ones you select to the Trash.
 
+### Notes
+
+A topic with a note shows a note icon. Rest the mouse on it and the note opens as a yellow sticky centred under the icon, rendered: paragraphs, lists, `inline code` and highlighted code blocks. It goes away when the mouse leaves. Click the icon (or double-click the sticky, or its pen) to edit the Markdown in place; `Esc` or `Cmd+Enter` saves. `F4`, **Note** in the toolbar and **Edit Note** in the menu open it for editing right away.
+
+### Ask AI
+
+Click **Ask AI** at the right end of the toolbar (it asks about the selected topic), or right-click a topic and choose **Ask AI…** (the first item). Select several topics to ask about them together: the suggestion can change any of them, shown as one diff per topic, applied as one edit. A panel opens on the right; ask anything about the topic, or pick one of the quick questions. Under the input it shows who will answer and with which model (click it for the settings). Drag the panel's left edge to make it wider; the width is remembered. The conversation stays on its topic while you select other topics; above the input, **Ask about this** switches to the selected one (the same as **Ask AI…** on it). + (top right) clears every conversation and starts a new one, without a topic until you send the first question: it is about the topic selected then (the central topic when none is); » (top left, or `Esc`) hides the panel without ending anything: an answer being written goes on, a dot on the toolbar's Ask AI says so (or that an answer is waiting), and the button brings back the same conversation. The answer streams in, and it ends with one suggested change to the topic (new subtopics, a note or a code example, or a correction), shown as a diff. **Apply** writes it into the Markdown as one edit (`Cmd+Z` undoes it); **Dismiss** leaves the topic alone. A suggestion can only be applied while the topic is still as it was when you asked. The panel stays open while you work on the map, keeps a conversation per topic, and closes with `Esc`.
+
+The model sees the topic with everything under it, the topics above it and its siblings. Who answers (setting `thinkmark.ai.provider`, `auto` by default), in this order:
+
+1. **Claude Code**: the `claude` command on your Claude login. It runs without your Claude Code settings, memory, hooks, MCP servers or tools.
+2. **Codex**: the `codex` command (the VS Code Codex extension's copy first) on your ChatGPT login, with its shell and other local tools turned off.
+3. **The Anthropic API**: with a key you enter in the panel when neither of the above can answer. The key is kept in VS Code's secret storage; **Thinkmark: Forget the Anthropic API Key for Ask AI** removes it.
+
+In `auto`, the next one is used when one is not installed, not signed in or out of usage. Models: `thinkmark.ai.claudeModel`, `thinkmark.ai.gptModel`, `thinkmark.ai.apiModel` (default `claude-opus-5-5`; on models that support it, a request declined on policy grounds is retried on a fallback model in the same call). Paths: `thinkmark.ai.claudePath`, `thinkmark.ai.codexPath`.
+
 ### Code blocks
 
-A fenced code block (```` ``` ```` or `~~~`) in a topic's note is drawn on the map under the topic text, highlighted for its language: write the language after the fence, e.g. ```` ```python ````. A block without a language is shown as plain text. Long lines wrap; a topic with a dragged width wraps its code at that width.
+When a topic's note is only fenced code (```` ``` ```` or `~~~`), the code is drawn on the map under the topic text, highlighted for its language. A note that mixes text and code stays a note, and its code is shown highlighted in the sticky: write the language after the fence, e.g. ```` ```python ````. A block without a language is shown as plain text. Long lines wrap; a topic with a dragged width wraps its code at that width.
 
 ````markdown
 - Training loop
@@ -185,7 +202,7 @@ A fenced code block (```` ``` ```` or `~~~`) in a topic's note is drawn on the m
 - **Code** in the toolbar edits the topic's first block, or adds one; right-click a topic → **Insert Code Block** always adds one after its other code. A new block starts in the language used most in the file (there is no guessing from the code: on short snippets it is mostly wrong). A block left empty is removed when you finish.
 - Right-click a code block to edit, copy or delete it. Rest the mouse on a block to see its language and a **Copy** button, which copies the code without the fences.
 - Code that holds a ```` ``` ```` line gets a longer fence, so it cannot end the block early.
-- The note icon on the topic stands for the rest of the note; a note that is only code shows no icon. The note editor (`F4`) still edits the whole note, code included: there an empty block is removed and a block left without its closing fence gets one when the note closes.
+- A note that is only code shows no note icon. On a topic whose note also has text, **Code** and ```` ``` ```` add the block to the note instead. The note editor (`F4`) still edits the whole note, code included: there an empty block is removed and a block left without its closing fence gets one when the note closes.
 
 ### Links
 
@@ -232,4 +249,4 @@ Project layout:
 
 [MIT](LICENSE)
 
-Spell checking uses [nspell](https://github.com/wooorm/nspell) (MIT) and the en-US Hunspell dictionary from [SCOWL](http://wordlist.aspell.net) (MIT and BSD), packaged as [dictionary-en](https://github.com/wooorm/dictionaries). Code blocks are highlighted with [highlight.js](https://highlightjs.org) (BSD-3-Clause). Their license texts ship with the extension in `dist/THIRD-PARTY-LICENSES.txt`.
+Spell checking uses [nspell](https://github.com/wooorm/nspell) (MIT) and the en-US Hunspell dictionary from [SCOWL](http://wordlist.aspell.net) (MIT and BSD), packaged as [dictionary-en](https://github.com/wooorm/dictionaries). Code blocks are highlighted with [highlight.js](https://highlightjs.org) (BSD-3-Clause); Ask AI uses the [Anthropic TypeScript SDK](https://github.com/anthropics/anthropic-sdk-typescript) (MIT) for the API. Their license texts ship with the extension in `dist/THIRD-PARTY-LICENSES.txt`.

@@ -1,6 +1,8 @@
 import { escapeNote, imageToken, markdownToNodes, nodesToMarkdown, parseMarkdown, reconcile, serializeDoc, TOPIC_WIDTH_MAX, TOPIC_WIDTH_MIN, walk } from '../shared/markdown';
 import type { Layout, LineStyle, MindDoc, MindNode } from '../shared/model';
-import type { FromWebview, MindConfig, ToWebview } from '../shared/protocol';
+import type { AiAttempt, AiErrorKind, AiProvider, FromWebview, MindConfig, ToWebview } from '../shared/protocol';
+import { applySuggested, buildPrompt, lineDiff, parseSuggestion, readSuggested, subtreeMarkdown, tooBig, topicContext, visibleAnswer, type AiSuggestion, type DiffLine } from '../shared/ai';
+import { renderMarkdown } from './md';
 import { setLang, t } from './i18n';
 import { icons, layoutIcons } from './icons';
 import { escapeHtml, renderInline } from './inline';
@@ -89,6 +91,10 @@ const S = {
   depth: new Map<string, number>(),
   formatOpen: false,
   noteId: null as string | null,
+  /** Topic of the Ask AI conversation; it stays while the panel is hidden, so the AI button brings it back. */
+  aiId: null as string | null,
+  /** Whether the Ask AI panel is showing. */
+  aiOpen: false,
   hover: null as string | null,
   started: false,
 };
@@ -110,6 +116,7 @@ app.innerHTML = `
 <div id="zoombar" class="bar"></div>
 <div id="statusbar"></div>
 <aside id="format"></aside>
+<aside id="ai"></aside>
 <div id="note" class="card"></div>
 <div id="menu" class="card"></div>
 <div id="spelltip" class="card"></div>
@@ -138,6 +145,8 @@ const zoombar = $<HTMLDivElement>('zoombar');
 const statusbar = $<HTMLDivElement>('statusbar');
 const formatEl = $<HTMLElement>('format');
 const noteEl = $<HTMLDivElement>('note');
+const aiEl = $<HTMLElement>('ai');
+const aiButton = () => toolbar.querySelector<HTMLElement>('[data-act="ai"]');
 const menuEl = $<HTMLDivElement>('menu');
 const tipEl = $<HTMLDivElement>('spelltip');
 const dropLabelEl = $<HTMLDivElement>('drop-label');
@@ -261,6 +270,7 @@ function commit(select?: string[]) {
     post({ type: 'edit', text });
   }
   indexTree();
+  if (S.aiId && !aiIds().every(id => S.nodes.has(id))) pruneAI();
   if (select) setSelection(select.filter(id => S.nodes.has(id)));
   pruneSelection();
   render();
@@ -279,6 +289,7 @@ function loadText(text: string) {
   }
   if (S.noteId && !S.nodes.has(S.noteId)) closeNote(false);
   if (S.codeEdit && node(S.codeEdit.id)?.note !== S.codeEdit.orig) S.codeEdit = null;
+  if (S.aiId && !aiIds().every(id => S.nodes.has(id))) pruneAI();
   pruneSelection();
   render();
 }
@@ -318,6 +329,7 @@ function selectImage(id: string) {
 }
 
 function refreshSelection() {
+  if (S.aiId) renderAiSwitch();
   for (const [id, el] of topicEls) {
     el.classList.toggle('sel', S.sel.has(id));
     el.classList.toggle('focus', S.focus === id);
@@ -344,6 +356,7 @@ window.addEventListener('message', (e: MessageEvent<ToWebview>) => {
   const m = e.data;
   switch (m.type) {
     case 'init':
+      if (m.aiWidth) setAiWidth(m.aiWidth);
       S.config = m.config;
       setSpellCheck(m.config.spellCheck !== false);
       applyTopicWidths();
@@ -392,6 +405,53 @@ window.addEventListener('message', (e: MessageEvent<ToWebview>) => {
     case 'spellSuggestions':
       spellSuggestions(m.word, m.suggestions);
       break;
+    case 'aiText': {
+      const turn = aiTurn(m.id);
+      if (turn) {
+        turn.raw += m.text;
+        streamAI(turn);
+      }
+      break;
+    }
+    case 'aiDone': {
+      const turn = aiTurn(m.id);
+      if (turn) {
+        turn.raw = m.text;
+        turn.status = 'done';
+        turn.provider = m.provider;
+        turn.model = m.model;
+        turn.suggestion = parseSuggestion(m.text);
+        if (!S.aiOpen) aiUnread = true;
+        renderAI();
+        updateAiFab();
+      }
+      break;
+    }
+    case 'aiInfo':
+      aiNext = { provider: m.provider, model: m.model };
+      renderAiModel();
+      break;
+    case 'aiKeySaved': {
+      const turns = S.aiId ? aiThreads.get(S.aiId) : undefined;
+      const i = turns?.findIndex(x => x.status === 'error' && needsKey(x.error?.kind)) ?? -1;
+      if (turns && i >= 0) {
+        const [turn] = turns.splice(i, 1);
+        askAI(turn.question);
+        aiInput()?.focus();
+      }
+      break;
+    }
+    case 'aiError': {
+      const turn = aiTurn(m.id);
+      if (turn) {
+        turn.status = 'error';
+        turn.error = { kind: m.kind, message: m.message, provider: m.provider, tried: m.tried };
+        if (!S.aiOpen && m.kind !== 'cancelled') aiUnread = true;
+        renderAI();
+        updateAiFab();
+      }
+      break;
+    }
   }
 });
 
@@ -457,6 +517,11 @@ function applyTheme(th: Theme) {
     '--sub-fg': th.subFg,
     '--surface': th.surface,
     '--code-bg': dark ? '#16181d' : '#f6f8fa',
+    '--sticky-bg': dark ? '#3a3422' : '#fff6c4',
+    '--sticky-fg': dark ? '#f0e7c8' : '#3b3322',
+    '--sticky-border': dark ? '#5c5332' : '#ecd98f',
+    '--sticky-muted': dark ? '#b4a87e' : '#8c7b4a',
+    '--sticky-code': dark ? 'rgba(0,0,0,.24)' : 'rgba(120,95,20,.09)',
     '--code-fg': dark ? '#e6edf3' : '#1f2328',
     '--code-muted': dark ? '#8b949e' : '#59636e',
     '--code-border': dark ? 'rgba(255,255,255,.08)' : 'rgba(31,35,40,.10)',
@@ -494,9 +559,9 @@ function topicInner(n: MindNode): string {
   if (n.link) h += `<span class="t-link" data-act="link" title="${escapeHtml(linkTarget(n.link))}">${icons.linkSmall}</span>`;
   // the code blocks of the note are on the map; the icon stands for the rest of the note
   const prose = n.note ? noteProse(n.note) : '';
-  if (prose) h += `<span class="t-note" data-act="note" title="${escapeHtml(prose.length > 400 ? prose.slice(0, 400) + '…' : prose)}">${icons.noteSmall}</span>`;
+  if (prose) h += `<span class="t-note" data-act="note">${icons.noteSmall}</span>`;
   h += '</div>';
-  if (n.note || S.codeEdit?.id === n.id) h += codeHtml(n);
+  if ((n.note && !prose) || S.codeEdit?.id === n.id) h += codeHtml(n);
   // drag the outer edge to set the width (not for a central topic that is only the file name)
   if (canResize(n)) h += `<span class="t-resize" data-act="width" title="${escapeHtml(t('resizeHint'))}"></span>`;
   return h;
@@ -542,7 +607,9 @@ function codeEditorHtml(ce: CodeEdit): string {
 const codeMarkup = (code: string, lang: string) => highlightCode(code, lang) + (code === '' || code.endsWith('\n') ? ' ' : '');
 
 const FENCE_HINT = /^ {0,3}(`{3}|~{3})/m;
-const hasCode = (n: MindNode | undefined) => !!n?.note && FENCE_HINT.test(n.note) && codeBlocks(n.note).some(b => b.code.trim());
+/** A note that is only code shows its code on the map; any other note stays a note (the sticky). */
+const hasCode = (n: MindNode | undefined) => !!n?.note && FENCE_HINT.test(n.note) && !noteProse(n.note) && codeBlocks(n.note).some(b => b.code.trim());
+const hasProse = (n: MindNode | undefined) => !!n?.note && !!noteProse(n.note);
 
 function ensureTopic(n: MindNode, depth: number, branch: string, th: Theme): HTMLElement {
   let el = topicEls.get(n.id);
@@ -633,6 +700,8 @@ function render() {
   updateStatus();
   updateToolbar();
   if (S.noteId) positionNote();
+  // an edit can change the selection (a deleted topic, a new one): the Ask AI switch bar follows it
+  if (S.aiId) renderAiSwitch();
 }
 
 function drawLines(rootBox: Box, th: Theme) {
@@ -720,7 +789,9 @@ function zoomBy(f: number) {
   zoomAt(r.left + visibleWidth() / 2, r.top + r.height / 2, S.view.s * f);
 }
 
-const visibleWidth = () => viewport.clientWidth - (S.formatOpen ? FORMAT_W : 0);
+/** The Ask AI panel's width: dragged by its left edge, remembered for every map. */
+let aiWidth = 400;
+const visibleWidth = () => viewport.clientWidth - (S.formatOpen ? FORMAT_W : S.aiOpen ? Math.min(aiWidth, viewport.clientWidth) : 0);
 
 function bounds() {
   let x0 = Infinity;
@@ -912,7 +983,7 @@ function fenceFromText(): boolean {
   if (rest === null) return false;
   editor.value = rest || ed.isNew ? rest : ed.original;
   commitEdit();
-  beginCodeEdit(ed.id, null, 'end', true);
+  newCodeBlock(ed.id, true);
   return true;
 }
 
@@ -1172,26 +1243,83 @@ function pasteTopics(text: string) {
 
 // ---------------------------------------------------------------- note panel
 
-function openNote(id: string | null = S.focus) {
+/**
+ * The note: a yellow sticky next to its topic. 'view' shows it rendered (resting on the note icon, or
+ * clicking it); 'edit' is the Markdown in a text box (F4, the toolbar, the menu, double-click or the pen).
+ */
+let noteMode: 'view' | 'edit' = 'edit';
+/** A note opened by resting the mouse on its icon goes away with the mouse; a clicked or edited one stays. */
+let notePinned = true;
+
+const unescapeNote = (note: string) => note.replace(/^(\s*)\\([#\-*+])/gm, '$1$2').replace(/^(\s*\d+)\\([.)])/gm, '$1$2');
+
+function openNote(id: string | null = S.focus, mode: 'view' | 'edit' = 'edit', opts: { pin?: boolean; appendFence?: boolean } = {}) {
   const n = node(id);
   if (!n) return;
-  if (S.editing) commitEdit();
-  if (S.codeEdit) commitCodeEdit();
-  closeMenu();
+  if (mode === 'edit' || opts.pin) {
+    if (S.editing) commitEdit();
+    if (S.codeEdit) commitCodeEdit();
+    closeMenu();
+  }
+  if (S.noteId && S.noteId !== n.id) closeNote(true, false);
+  const text = unescapeNote(n.note ?? '');
+  if (!text.trim()) mode = 'edit';
   S.noteId = n.id;
+  noteMode = mode;
+  notePinned = mode === 'edit' || !!opts.pin;
   noteEl.innerHTML = `
-    <div class="note-head"><span class="note-ico">${icons.note}</span><span class="note-title">${escapeHtml(n.text || t('note'))}</span><button class="icon-btn" data-act="close" title="${t('done')}">${icons.close}</button></div>
+    <button class="note-pen" data-act="edit" title="${escapeHtml(t('editNoteHint'))}">${icons.pencil}</button>
+    <div class="note-view"></div>
     <div class="note-body"><textarea class="note-text" spellcheck="false" placeholder="${escapeHtml(t('notePlaceholder'))}"></textarea><div class="note-marks" aria-hidden="true"></div></div>
-    <div class="note-foot"><span>${escapeHtml(t('noteHint').replace('{0}', keyLabel('mod+Enter')))}</span><button class="btn primary" data-act="done">${t('done')}</button></div>`;
+    <div class="note-hint">${escapeHtml(t('noteDoneHint').replace('{0}', keyLabel('mod+Enter')))}</div>`;
   const ta = noteEl.querySelector('textarea')!;
-  ta.value = (n.note ?? '').replace(/^(\s*)\\([#\-*+])/gm, '$1$2').replace(/^(\s*\d+)\\([.)])/gm, '$1$2');
+  ta.value = text;
   noteEl.classList.add('open');
+  noteEl.classList.toggle('view', mode === 'view');
+  noteEl.classList.toggle('edit', mode === 'edit');
+  if (mode === 'view') noteEl.querySelector('.note-view')!.innerHTML = renderMarkdown(text);
   noteCodeMode();
+  if (mode === 'edit') startNoteEdit(opts.appendFence);
   positionNote();
+}
+
+/** The open note becomes a text box (from view, or right away), the cursor at the end or in a new code block. */
+function startNoteEdit(appendFence = false) {
+  const ta = noteEl.querySelector<HTMLTextAreaElement>('textarea');
+  if (!ta) return;
+  if (noteMode !== 'edit') {
+    if (S.editing) commitEdit();
+    if (S.codeEdit) commitCodeEdit();
+    noteMode = 'edit';
+    notePinned = true;
+    noteEl.classList.remove('view');
+    noteEl.classList.add('edit');
+  }
   ta.focus();
-  ta.setSelectionRange(ta.value.length, ta.value.length);
+  let at = ta.value.length;
+  if (appendFence) {
+    const notes: (string | undefined)[] = [];
+    walk(root(), x => void notes.push(x.note));
+    const head = ta.value.replace(/\s+$/, '');
+    const fence = '```' + usualLang(notes) + '\n';
+    recordChange(ta, 'other');
+    ta.value = (head ? head + '\n\n' : '') + fence + '\n```';
+    at = (head ? head.length + 2 : 0) + fence.length;
+  }
+  ta.setSelectionRange(at, at);
+  fitNoteText();
+  noteCodeMode();
   noteMarkup = '';
   decorateNote();
+  positionNote();
+}
+
+/** The text box grows with the note, up to the card's height; then it scrolls. */
+function fitNoteText() {
+  const ta = noteEl.querySelector<HTMLTextAreaElement>('textarea');
+  if (!ta || noteMode !== 'edit') return;
+  ta.style.height = 'auto';
+  ta.style.height = `${Math.min(ta.scrollHeight + 2, Math.round(window.innerHeight * 0.6))}px`;
 }
 
 /** A note with code gets a wider editor; the panel is placed again when its size changes. */
@@ -1207,8 +1335,15 @@ function noteCodeMode() {
 function insertCode(id: string | null = S.focus) {
   const n = node(id);
   if (!n) return;
+  if (hasProse(n)) return openNote(n.id, 'edit', { appendFence: true });
   const first = n.note ? codeBlocks(n.note).findIndex(b => b.code.trim()) : -1;
   beginCodeEdit(n.id, first >= 0 ? first : null);
+}
+
+/** A new code block: in place on the map, or inside the note when the note also has text. */
+function newCodeBlock(id: string, fromText = false) {
+  if (hasProse(node(id))) return openNote(id, 'edit', { appendFence: true });
+  beginCodeEdit(id, null, 'end', fromText);
 }
 
 const codeEditEl = () => (S.codeEdit ? topicEls.get(S.codeEdit.id)?.querySelector<HTMLElement>('.t-code.editing') ?? null : null);
@@ -1391,14 +1526,17 @@ function decorateNote() {
   marks.scrollTop = ta.scrollTop;
 }
 
-function closeNote(save: boolean) {
+function closeNote(save: boolean, refocus = true) {
   const id = S.noteId;
   if (!id) return;
   hideSpellTip();
+  clearTimeout(peekTimer);
   S.noteId = null;
   const ta = noteEl.querySelector('textarea') as HTMLTextAreaElement | null;
+  // only a note being edited had the focus; closing a glance must not take it from where you are typing
+  const hadFocus = noteEl.contains(document.activeElement);
   noteEl.classList.remove('open');
-  if (save && ta) {
+  if (save && ta && noteMode === 'edit') {
     const n = node(id);
     const v = tidyNote(ta.value).replace(/\s+$/, '');
     const next = v.trim() ? escapeNote(v) : undefined;
@@ -1407,36 +1545,78 @@ function closeNote(save: boolean) {
       commit([id]);
     }
   }
-  focusEditor();
+  if (refocus && hadFocus) focusEditor();
 }
 
+// resting the mouse on a note icon shows the note; it goes away when the mouse leaves icon and card
+let peekTimer = 0;
+const PEEK_MS = 250;
+function peekNote(id: string) {
+  if (S.editing || S.codeEdit || gesture) return;
+  if (S.noteId && (noteMode === 'edit' || notePinned)) return;
+  clearTimeout(peekTimer);
+  peekTimer = window.setTimeout(() => openNote(id, 'view'), S.noteId ? 0 : PEEK_MS);
+}
+function unpeekNote() {
+  clearTimeout(peekTimer);
+  if (!S.noteId || notePinned || noteMode === 'edit') return;
+  peekTimer = window.setTimeout(() => {
+    if (S.noteId && !notePinned && noteMode === 'view' && !noteEl.matches(':hover')) closeNote(false);
+  }, 200);
+}
+nodesLayer.addEventListener('mouseover', e => {
+  const icon = (e.target as HTMLElement).closest('.t-note');
+  const id = icon?.closest<HTMLElement>('.topic')?.dataset.id;
+  if (id) peekNote(id);
+});
+nodesLayer.addEventListener('mouseout', e => {
+  if ((e.target as HTMLElement).closest('.t-note')) unpeekNote();
+});
+noteEl.addEventListener('mouseenter', () => clearTimeout(peekTimer));
+noteEl.addEventListener('mouseleave', unpeekNote);
+noteEl.addEventListener('dblclick', e => {
+  if (noteMode === 'view' && (e.target as HTMLElement).closest('.note-view')) startNoteEdit();
+});
+
+/**
+ * The sticky hangs right under its note icon, centred on it (above it when there is no room below), or
+ * under the topic when it has no icon yet; always inside the visible part of the map.
+ */
 function positionNote() {
-  const b = S.noteId ? S.boxes.get(S.noteId) : undefined;
+  const el = S.noteId ? topicEls.get(S.noteId) : undefined;
   const r = viewport.getBoundingClientRect();
   const w = noteEl.offsetWidth || 340;
-  const h = noteEl.offsetHeight || 240;
-  let left = r.width - w - 16 - (S.formatOpen ? FORMAT_W : 0);
+  const h = noteEl.offsetHeight || 160;
+  const anchor = (el?.querySelector('.t-note') ?? el?.querySelector('.t-text') ?? el)?.getBoundingClientRect();
+  let left = visibleWidth() - w - 16;
   let top = 72;
-  if (b) {
-    const { x, y, s } = S.view;
-    const right = (b.x + b.w) * s + x + 16;
-    const leftSide = b.x * s + x - w - 16;
-    left = right + w < visibleWidth() - 8 ? right : leftSide > 8 ? leftSide : left;
-    top = Math.min(Math.max(b.y * s + y - 8, 64), r.height - h - 12);
+  if (anchor) {
+    // centred under (or over) the icon
+    left = anchor.left + anchor.width / 2 - r.left - w / 2;
+    const below = anchor.bottom - r.top + 6;
+    const above = anchor.top - r.top - h - 6;
+    top = below + h <= r.height - 12 || above < 8 ? below : above;
   }
+  left = Math.min(left, visibleWidth() - w - 8);
   noteEl.style.left = `${Math.max(8, left)}px`;
-  noteEl.style.top = `${Math.max(8, top)}px`;
+  noteEl.style.top = `${Math.max(8, Math.min(top, r.height - h - 8))}px`;
 }
 
 noteEl.addEventListener('mousedown', e => e.stopPropagation());
 noteEl.addEventListener('input', () => {
+  fitNoteText();
   decorateNote();
   noteCodeMode();
+  positionNote();
 });
 noteEl.addEventListener('scroll', decorateNote, true);
 noteEl.addEventListener('click', e => {
-  const act = (e.target as HTMLElement).closest<HTMLElement>('[data-act]')?.dataset.act;
-  if (act === 'close' || act === 'done') closeNote(true);
+  const target = e.target as HTMLElement;
+  const link = target.closest<HTMLElement>('a[data-href]');
+  if (link) return post({ type: 'openLink', href: link.dataset.href! });
+  const act = target.closest<HTMLElement>('[data-act]')?.dataset.act;
+  if (act === 'edit') startNoteEdit();
+  else if (act === 'close' || act === 'done') closeNote(true);
 });
 noteEl.addEventListener('keydown', e => {
   const mod = isMac ? e.metaKey : e.ctrlKey;
@@ -1479,6 +1659,523 @@ function codeKey(e: KeyboardEvent, ta: HTMLTextAreaElement, mod: boolean): boole
   ta.dispatchEvent(new Event('input', { bubbles: true }));
   return true;
 }
+
+// ---------------------------------------------------------------- Ask AI
+
+interface AiTurnView {
+  reqId: string;
+  question: string;
+  /** The reply so far, suggestion included. */
+  raw: string;
+  status: 'streaming' | 'done' | 'error';
+  error?: { kind: AiErrorKind; message: string; provider?: AiProvider; tried?: AiAttempt[] };
+  /** The topics asked about (numbered 1, 2, … in this order), and their subtrees then: what the suggestion was made against. */
+  ids: string[];
+  before: string[];
+  tooBig: boolean;
+  suggestion?: AiSuggestion;
+  outcome?: 'applied' | 'dismissed';
+  provider?: AiProvider;
+  model?: string;
+}
+
+/** Conversations by topic (or by group of topics: see aiKey), for this session of the editor. */
+const aiThreads = new Map<string, AiTurnView[]>();
+/** A conversation's key: its topics' ids in map order, joined by a space (just the id for one topic). */
+const aiKey = (ids: string[]) => ids.join(' ');
+const aiIds = (key: string | null = S.aiId) => (key ? key.split(' ') : []);
+/** The conversation's topics. */
+const aiTopics = () => aiIds().flatMap(id => node(id) ?? []);
+/** What Ask AI is about, from the selection: the selected topics (not those inside another selected one), or the central topic. */
+function aiSelection(): string[] {
+  const ids = S.sel.size ? topLevelSelection() : [];
+  return ids.length ? ids : [root().id];
+}
+let aiSeq = 0;
+/**
+ * After + (new conversation): no topic yet. The title is just "Ask AI", and the first question goes to the
+ * topic selected when it is sent (the central topic when none is). S.aiId holds the central topic meanwhile.
+ */
+let aiFresh = false;
+
+const aiThread = (id: string) => {
+  let th = aiThreads.get(id);
+  if (!th) aiThreads.set(id, (th = []));
+  return th;
+};
+const aiInput = () => aiEl.querySelector<HTMLTextAreaElement>('.ai-input');
+
+function aiTurn(reqId: string): AiTurnView | undefined {
+  for (const th of aiThreads.values()) for (const turn of th) if (turn.reqId === reqId) return turn;
+  return undefined;
+}
+
+/**
+ * The Ask AI panel on the right, about one topic or several; it stays open while you keep working on the map.
+ * `keepFresh`: bring back a new conversation that has no topic yet, as it is (the toolbar button).
+ */
+function openAI(target: string | string[] | null = S.focus, keepFresh = false) {
+  const ids = (Array.isArray(target) ? target : target ? [target] : []).filter(id => S.nodes.has(id));
+  if (!ids.length) return;
+  const key = aiKey(ids);
+  if (!keepFresh) aiFresh = false;
+  if (S.editing) commitEdit();
+  if (S.codeEdit) commitCodeEdit();
+  if (S.noteId) closeNote(true);
+  closeMenu();
+  if (S.formatOpen) toggleFormat(false);
+  if (S.aiId !== key) {
+    const draft = aiInput()?.value ?? '';
+    S.aiId = key;
+    aiEl.innerHTML = `
+      <div class="ai-head"><button class="icon-btn" data-act="collapse" title="${escapeHtml(t('aiCollapse'))}">${icons.collapse}</button><div class="ai-heading"><div class="ai-title"></div><div class="ai-sub"></div></div><button class="icon-btn" data-act="restart" title="${escapeHtml(t('aiRestart'))}">${icons.plus}</button></div>
+      <div class="ai-body"></div>
+      <div class="ai-switch"></div>
+      <div class="ai-foot"><div class="ai-box"><textarea class="ai-input" rows="1" spellcheck="false" placeholder="${escapeHtml(t('aiPlaceholder'))}"></textarea><div class="ai-tools"><button class="ai-model" data-act="settings"></button><button class="ai-send" data-act="send"></button></div></div></div>
+      <div class="ai-resize" title="${escapeHtml(t('aiResize'))}"></div>`;
+    aiInput()!.value = aiThreads.has(key) ? '' : draft;
+  }
+  S.aiOpen = true;
+  app.classList.add('ai-open');
+  aiUnread = false;
+  updateAiFab();
+  // its topics are selected; a single one is also scrolled to, except the central topic: that one is only
+  // the default, and the map jumping to it would be odd
+  if (aiFresh) {
+    // no topic yet: the selection is what the first question will be about
+  } else if (ids.length > 1 || ids[0] === root().id) {
+    if (aiKey(topLevelSelection()) !== key) setSelection(ids);
+    refreshSelection();
+  } else select(ids[0]);
+  renderAI(true);
+  renderAiModel();
+  post({ type: 'aiInfo' });
+  aiInput()?.focus();
+}
+
+/** Who will answer next, under the input: "Claude Code · Opus 5.5". Click: the Ask AI settings. */
+let aiNext: { provider: AiProvider | null; model: string } | null = null;
+function renderAiModel() {
+  const el = aiEl.querySelector<HTMLElement>('.ai-model');
+  if (!el) return;
+  el.textContent = !aiNext ? '' : aiNext.provider ? sourceLabel(aiNext.provider, aiNext.model) : t('aiNoSource');
+  el.title = t('aiModelHint');
+}
+
+/** "Claude Code · Opus 5.5": the source, and its model in a readable form. */
+function sourceLabel(provider: AiProvider, model?: string): string {
+  const name = t(`aiProvider_${provider}`);
+  if (!model) return name;
+  const m = /^claude-(opus|sonnet|haiku|fable|mythos)-(\d+)(?:-(\d{1,2}))?(?:\[.*\])?$/i.exec(model);
+  const pretty = m ? `${m[1][0].toUpperCase()}${m[1].slice(1)} ${m[2]}${m[3] ? '.' + m[3] : ''}` : /^[a-z]+$/.test(model) ? model[0].toUpperCase() + model.slice(1) : model;
+  return `${name} · ${pretty}`;
+}
+
+/**
+ * When other topics are selected on the map, offer to ask about those: the same as Ask AI on them from
+ * the menu. In a new conversation (no topic yet) it shows whatever is selected: what the first question
+ * will be about. One topic: a short start of its text; several: how many (the names on hover).
+ */
+function renderAiSwitch() {
+  const el = aiEl.querySelector<HTMLElement>('.ai-switch');
+  if (!el || !S.aiId) return;
+  const sel = S.sel.size ? topLevelSelection() : [];
+  if (!sel.length || (!aiFresh && aiKey(sel) === S.aiId)) {
+    el.classList.remove('on');
+    el.innerHTML = '';
+    return;
+  }
+  const names = sel.map(id => node(id)!.text.replace(/\[([^\]]*)\]\([^)]*\)/g, '$1').replace(/[`*~]/g, '').trim() || '…');
+  const chars = Array.from(names[0]);
+  const short = chars.length > 12 ? chars.slice(0, 11).join('') + '…' : names[0];
+  const what = sel.length === 1 ? t('aiSelected').replace('{0}', () => short) : t('aiSelectedN').replace('{0}', String(sel.length));
+  el.innerHTML = `<span class="ai-switch-what" title="${escapeHtml(names.join('\n'))}">${escapeHtml(what)}</span><button class="btn" data-act="switch">${escapeHtml(t(sel.length === 1 ? 'aiAskThis' : 'aiAskThese'))}</button>`;
+  el.classList.add('on');
+}
+
+function setAiWidth(w: number) {
+  aiWidth = Math.round(Math.max(300, Math.min(w, Math.max(300, window.innerWidth - 200))));
+  app.style.setProperty('--ai-w', `${aiWidth}px`);
+}
+
+
+/** Hide the panel: the conversation stays, an answer being written goes on, and the AI button brings it back. */
+function closeAI() {
+  if (!S.aiOpen) return;
+  S.aiOpen = false;
+  app.classList.remove('ai-open');
+  updateAiFab();
+  if (aiEl.contains(document.activeElement)) focusEditor();
+}
+
+/** Some of the conversation's topics are gone: it goes on about the others, and ends when none is left. */
+function pruneAI() {
+  const left = aiIds().filter(id => S.nodes.has(id));
+  if (!left.length) return dropAI();
+  const th = aiThreads.get(S.aiId!);
+  aiThreads.delete(S.aiId!);
+  S.aiId = aiKey(left);
+  if (th) aiThreads.set(S.aiId, th);
+  renderAI();
+}
+
+/** The topic of the conversation is gone: stop and forget it. */
+function dropAI() {
+  if (!S.aiId) return;
+  for (const turn of aiThreads.get(S.aiId) ?? []) if (turn.status === 'streaming') post({ type: 'aiCancel', id: turn.reqId });
+  aiThreads.delete(S.aiId);
+  S.aiId = null;
+  aiUnread = false;
+  closeAI();
+  updateAiFab();
+}
+
+/**
+ * New conversation (+): every earlier conversation is cleared (answers being written are stopped) and an
+ * empty one starts without a topic: the title is just "Ask AI" until the first question, which is about the
+ * topic selected when it is sent.
+ */
+function restartAI() {
+  if (!S.aiId) return;
+  for (const turns of aiThreads.values()) for (const turn of turns) if (turn.status === 'streaming') post({ type: 'aiCancel', id: turn.reqId });
+  aiThreads.clear();
+  aiUnread = false;
+  aiFresh = true;
+  S.aiId = root().id;
+  renderAI();
+  const input = aiInput();
+  if (input) {
+    input.value = '';
+    fitAiInput();
+    input.focus();
+  }
+}
+
+/** A dot on the AI button while the hidden conversation is answering, or has an answer you haven't seen. */
+let aiUnread = false;
+function updateAiFab() {
+  const b = aiButton();
+  if (!b) return;
+  const busy = !S.aiOpen && !!S.aiId && (aiThreads.get(S.aiId) ?? []).some(x => x.status === 'streaming');
+  b.classList.toggle('on', S.aiOpen);
+  b.classList.toggle('busy', busy);
+  b.classList.toggle('unread', !S.aiOpen && !busy && aiUnread);
+}
+
+function askAI(question: string) {
+  const q = question.trim();
+  if (!q) return;
+  if (aiFresh) {
+    // a new conversation gets its topics now: the ones selected
+    aiFresh = false;
+    S.aiId = aiKey(aiSelection());
+  }
+  const ns = aiTopics();
+  if (!ns.length || !S.aiId) return;
+  const turns = aiThread(S.aiId);
+  if (turns.some(x => x.status === 'streaming')) return;
+  const ctxs = ns.map(n => {
+    const path: MindNode[] = [];
+    for (let p = S.parents.get(n.id); p; p = S.parents.get(p.id)) path.unshift(p);
+    const parent = S.parents.get(n.id);
+    return topicContext(S.fileName, path, n, parent ? parent.children : []);
+  });
+  const history = turns.filter(x => x.status === 'done').map(x => ({ question: x.question, answer: visibleAnswer(x.raw) }));
+  const turn: AiTurnView = {
+    reqId: `ai${++aiSeq}`,
+    question: q,
+    raw: '',
+    status: 'streaming',
+    ids: ns.map(n => n.id),
+    before: ns.map(n => subtreeMarkdown(n)),
+    tooBig: tooBig(ctxs),
+  };
+  turns.push(turn);
+  post({ type: 'aiAsk', id: turn.reqId, prompt: buildPrompt(ctxs.length === 1 ? ctxs[0] : ctxs, history, q) });
+  const input = aiInput();
+  if (input) {
+    input.value = '';
+    fitAiInput();
+  }
+  renderAI(true);
+}
+
+function fitAiInput() {
+  const input = aiInput();
+  if (!input) return;
+  input.style.height = 'auto';
+  input.style.height = `${Math.min(input.scrollHeight, 160)}px`;
+}
+
+const nearBottom = (el: HTMLElement) => el.scrollHeight - el.scrollTop - el.clientHeight < 60;
+
+function renderAI(toEnd = false) {
+  const ns = aiTopics();
+  if (!ns.length || !S.aiId) return;
+  const body = aiEl.querySelector<HTMLElement>('.ai-body');
+  const title = aiEl.querySelector<HTMLElement>('.ai-title');
+  const sub = aiEl.querySelector<HTMLElement>('.ai-sub');
+  const send = aiEl.querySelector<HTMLButtonElement>('.ai-send');
+  if (!body || !title || !sub || !send) return;
+  // "Ask AI", and under it, small and grey, what it is about
+  const inline = (n: MindNode) => (n.text ? renderInline(n.text) : '…');
+  title.textContent = t('aiTitle');
+  sub.innerHTML = aiFresh
+    ? escapeHtml(t('aiSubFresh'))
+    : ns.length === 1
+      ? inline(ns[0])
+      : escapeHtml(t('aiTopicsN'))
+          .replace('{0}', String(ns.length))
+          .replace('{1}', () => ns.map(inline).join(escapeHtml(t('aiListSep'))));
+  sub.title = sub.textContent ?? '';
+  renderAiSwitch();
+  const stick = toEnd || nearBottom(body);
+  const turns = aiThreads.get(S.aiId) ?? [];
+  const several = !aiFresh && ns.length > 1;
+  let h = '';
+  if (!turns.length) {
+    h += `<p class="ai-intro">${escapeHtml(t('aiIntro'))}</p><div class="ai-chips">`;
+    for (const k of [several ? 'aiQuickRelate' : 'aiQuickExplain', 'aiQuickExample', 'aiQuickMissing', 'aiQuickCheck']) h += `<button class="ai-chip" data-act="quick" data-q="${escapeHtml(t(k))}">${icons.sparkleSmall}<span>${escapeHtml(t(k))}</span></button>`;
+    h += '</div>';
+  }
+  turns.forEach((turn, i) => {
+    h += `<div class="ai-q">${escapeHtml(turn.question)}</div>`;
+    h += `<div class="ai-a" data-req="${turn.reqId}">${answerHtml(turn)}</div>`;
+    if (turn.status === 'error' && needsKey(turn.error?.kind)) h += keyHtml(turn.error!);
+    else if (turn.status === 'error') {
+      const msg = turn.error?.kind === 'cancelled' ? t('aiStopped') : aiErrorText(turn.error);
+      h += `<div class="ai-err">${escapeHtml(msg)} <button class="btn" data-act="retry" data-i="${i}">${escapeHtml(t('aiRetry'))}</button></div>`;
+    } else if (turn.status === 'done') {
+      if (turn.provider) h += `<div class="ai-by">${escapeHtml(t('aiBy').replace('{0}', sourceLabel(turn.provider, turn.model)))}</div>`;
+      h += suggestionHtml(turn, i);
+    }
+  });
+  body.innerHTML = h;
+  const streaming = turns.some(x => x.status === 'streaming');
+  send.innerHTML = streaming ? icons.stop : icons.send;
+  send.dataset.act = streaming ? 'stop' : 'send';
+  send.title = streaming ? t('aiStop') : t('aiSend');
+  if (stick) body.scrollTop = body.scrollHeight;
+}
+
+function answerHtml(turn: AiTurnView): string {
+  const shown = visibleAnswer(turn.raw);
+  if (turn.status === 'streaming' && !shown) return `<p class="ai-wait">${escapeHtml(t('aiThinking'))}</p>`;
+  return renderMarkdown(shown) + (turn.status === 'streaming' ? '<span class="ai-cursor"></span>' : '');
+}
+
+let aiFrame = 0;
+/** A new piece of a streaming answer: redraw just that answer, once per frame. */
+function streamAI(turn: AiTurnView) {
+  if (aiFrame) return;
+  aiFrame = requestAnimationFrame(() => {
+    aiFrame = 0;
+    const el = aiEl.querySelector<HTMLElement>(`.ai-a[data-req="${turn.reqId}"]`);
+    const body = aiEl.querySelector<HTMLElement>('.ai-body');
+    if (!el || !body) return;
+    const stick = nearBottom(body);
+    el.innerHTML = answerHtml(turn);
+    if (stick) body.scrollTop = body.scrollHeight;
+  });
+}
+
+const needsKey = (kind?: AiErrorKind) => kind === 'noProvider' || kind === 'noKey' || kind === 'badKey';
+
+/** Nothing on this computer can answer (or the key was refused): enter an Anthropic API key. */
+function keyHtml(e: NonNullable<AiTurnView['error']>): string {
+  const tried = (e.tried ?? []).filter(a => a.provider !== 'anthropic');
+  const status = tried.length
+    ? `<p class="ai-note">${tried.map(a => escapeHtml(`${t(`aiProvider_${a.provider}`)}：${attemptText(a)}`)).join('<br>')}</p>`
+    : '';
+  return (
+    `<div class="ai-key"><p>${escapeHtml(t(e.kind === 'badKey' ? 'aiKeyBad' : 'aiKeyNeeded'))}</p>${status}` +
+    `<div class="ai-key-row"><input class="ai-key-input" type="password" spellcheck="false" autocomplete="off" placeholder="sk-ant-…"><button class="btn primary" data-act="savekey">${escapeHtml(t('aiKeySave'))}</button></div>` +
+    `<p class="ai-note">${escapeHtml(t('aiKeyNote'))}</p></div>`
+  );
+}
+
+function saveKey() {
+  const input = aiEl.querySelector<HTMLInputElement>('.ai-key-input');
+  const key = input?.value.trim();
+  if (!input || !key) return input?.focus();
+  input.value = '';
+  post({ type: 'aiSetKey', key });
+}
+
+function attemptText(a: AiAttempt): string {
+  if (a.kind === 'notFound') return t('aiStatusMissing');
+  if (a.kind === 'login') return t('aiStatusSignedOut');
+  if (a.kind === 'limit') return t('aiStatusLimit').replace('{0}', a.message);
+  return a.message;
+}
+
+function aiErrorText(e: AiTurnView['error']): string {
+  if (!e) return '';
+  const who = t(`aiProvider_${e.provider ?? 'claude'}`);
+  if (e.kind === 'notFound') return e.provider === 'codex' ? t('aiErrNotFoundCodex') : t('aiErrNotFound');
+  if (e.kind === 'login') return e.provider === 'codex' ? t('aiErrLoginCodex') : t('aiErrLogin');
+  if (e.kind === 'limit') return t('aiErrLimit').replace('{0}', who).replace('{1}', e.message);
+  if (e.kind === 'timeout') return t('aiErrTimeout');
+  return e.message;
+}
+
+function suggestionHtml(turn: AiTurnView, i: number): string {
+  const sg = turn.suggestion;
+  if (!sg) return `<div class="ai-none">${escapeHtml(t('aiNoSuggestion'))}</div>`;
+  let h = `<div class="ai-sugg"><div class="ai-sugg-head">${icons.sparkleSmall}<span>${escapeHtml(t('aiSuggestion'))}</span></div>`;
+  if (sg.summary) h += `<div class="ai-sugg-sum">${renderInline(sg.summary)}</div>`;
+  const end = (note: string) => `${h}<div class="ai-note">${escapeHtml(note)}</div></div>`;
+  const several = turn.ids.length > 1;
+  if (turn.tooBig) return end(t(several ? 'aiTooBigN' : 'aiTooBig'));
+  if (!sg.edits.length) return h + '</div>';
+  const edits = readEdits(turn);
+  if (edits === 'bad') return end(t('aiBadSuggestion'));
+  if (!edits.length) return end(t('aiSame'));
+  for (const e of edits) {
+    // with several topics, each diff is headed by its topic
+    if (several) h += `<div class="ai-diff-topic">${renderInline(node(e.id)?.text ?? e.parsed.text)}</div>`;
+    h += diffHtml(lineDiff(e.before.replace(/\s+$/, ''), e.after.replace(/\s+$/, '')));
+  }
+  if (turn.outcome === 'applied') return `${h}<div class="ai-done">${escapeHtml(t('aiApplied').replace('{0}', keyLabel('mod+Z')))}</div></div>`;
+  if (turn.outcome === 'dismissed') return `${h}<div class="ai-done">${escapeHtml(t('aiDismissed'))}</div></div>`;
+  if (editsStale(edits)) return end(t(several ? 'aiStaleN' : 'aiStale'));
+  return `${h}<div class="ai-actions"><button class="btn primary" data-act="apply" data-i="${i}">${escapeHtml(t('aiApply'))}</button><button class="btn" data-act="dismiss" data-i="${i}">${escapeHtml(t('aiDismiss'))}</button></div></div>`;
+}
+
+/** Changed lines with one line around them; longer unchanged stretches fold into a count. */
+function diffHtml(lines: DiffLine[]): string {
+  const near = (i: number) => lines[i].kind !== 'same' || lines[i - 1]?.kind !== undefined && lines[i - 1].kind !== 'same' || lines[i + 1]?.kind !== undefined && lines[i + 1].kind !== 'same';
+  let h = '<div class="ai-diff">';
+  let folded = 0;
+  const flush = () => {
+    if (folded) h += `<div class="dl fold">${escapeHtml(t('aiUnchanged').replace('{0}', String(folded)))}</div>`;
+    folded = 0;
+  };
+  lines.forEach((l, i) => {
+    if (!near(i)) return void folded++;
+    flush();
+    const sign = l.kind === 'add' ? '+' : l.kind === 'del' ? '−' : '';
+    h += `<div class="dl ${l.kind}"><span class="dm">${sign}</span><span class="dt">${l.text ? escapeHtml(l.text) : '&nbsp;'}</span></div>`;
+  });
+  flush();
+  return h + '</div>';
+}
+
+interface AiEditView {
+  id: string;
+  before: string;
+  parsed: MindNode;
+  after: string;
+}
+
+/** The topics a suggestion changes, read back (unchanged ones left out); 'bad' when it can't be applied as written. */
+function readEdits(turn: AiTurnView): AiEditView[] | 'bad' {
+  const out: AiEditView[] = [];
+  for (const e of turn.suggestion?.edits ?? []) {
+    const id = turn.ids[e.n - 1];
+    if (!id || out.some(o => o.id === id)) return 'bad';
+    const parsed = readSuggested(e.markdown, genId);
+    if (parsed === 'notOneTopic') return 'bad';
+    const after = subtreeMarkdown(parsed);
+    if (after !== turn.before[e.n - 1]) out.push({ id, before: turn.before[e.n - 1], parsed, after });
+  }
+  return out;
+}
+
+/** A changed topic is gone, or no longer what the model saw. */
+const editsStale = (edits: AiEditView[]) => edits.some(e => !node(e.id) || subtreeMarkdown(node(e.id)!) !== e.before);
+
+/** Apply a suggestion: every topic it changes, as one edit (one undo). */
+function applyAI(i: number) {
+  const turn = S.aiId ? aiThreads.get(S.aiId)?.[i] : undefined;
+  const edits = turn ? readEdits(turn) : 'bad';
+  if (!turn || edits === 'bad' || !edits.length || editsStale(edits)) return renderAI();
+  for (const e of edits) applySuggested(node(e.id)!, e.parsed);
+  turn.outcome = 'applied';
+  commit(aiIds().filter(id => S.nodes.has(id)));
+  renderAI();
+}
+
+aiEl.addEventListener('mousedown', e => {
+  e.stopPropagation();
+  if (!(e.target as HTMLElement).classList.contains('ai-resize') || e.button !== 0) return;
+  // drag the left edge to resize; the width is remembered
+  e.preventDefault();
+  app.classList.add('resizing-ai');
+  const move = (ev: MouseEvent) => setAiWidth(window.innerWidth - ev.clientX);
+  const up = () => {
+    window.removeEventListener('mousemove', move);
+    window.removeEventListener('mouseup', up);
+    app.classList.remove('resizing-ai');
+    post({ type: 'aiWidth', width: aiWidth });
+  };
+  window.addEventListener('mousemove', move);
+  window.addEventListener('mouseup', up);
+});
+aiEl.addEventListener('click', e => {
+  const target = e.target as HTMLElement;
+  const link = target.closest<HTMLElement>('a[data-href]');
+  if (link) return post({ type: 'openLink', href: link.dataset.href! });
+  const btn = target.closest<HTMLElement>('[data-act]');
+  // a click anywhere in the input box (not on its buttons) is a click in the text
+  if (!btn && target.closest('.ai-box') && target !== aiInput()) return aiInput()?.focus();
+  if (!btn) return;
+  const i = Number(btn.dataset.i);
+  const turns = S.aiId ? aiThreads.get(S.aiId) : undefined;
+  switch (btn.dataset.act) {
+    case 'collapse':
+      return closeAI();
+    case 'restart':
+      return restartAI();
+    case 'send':
+      return askAI(aiInput()?.value ?? '');
+    case 'stop':
+      for (const turn of turns ?? []) if (turn.status === 'streaming') post({ type: 'aiCancel', id: turn.reqId });
+      return;
+    case 'quick':
+      return askAI(btn.dataset.q ?? '');
+    case 'retry': {
+      const turn = turns?.[i];
+      if (!turn) return;
+      turns!.splice(i, 1);
+      return askAI(turn.question);
+    }
+    case 'apply':
+      return applyAI(i);
+    case 'savekey':
+      return saveKey();
+    case 'switch':
+      return openAI(aiSelection());
+    case 'settings':
+      return post({ type: 'openAiSettings' });
+    case 'dismiss':
+      if (turns?.[i]) turns[i].outcome = 'dismissed';
+      return renderAI();
+  }
+});
+aiEl.addEventListener('keydown', e => {
+  if (e.isComposing || e.keyCode === 229) return;
+  // Esc anywhere in the panel closes it
+  if (e.key === 'Escape') {
+    e.preventDefault();
+    return closeAI();
+  }
+  if ((e.target as HTMLElement).classList.contains('ai-key-input') && e.key === 'Enter') {
+    e.preventDefault();
+    return saveKey();
+  }
+  const input = aiInput();
+  if (e.target !== input || !input) return;
+  const mod = isMac ? e.metaKey : e.ctrlKey;
+  if (e.key === 'Enter' && !e.shiftKey && !mod) {
+    e.preventDefault();
+    return askAI(input.value);
+  }
+  handleEditKey(e, input, mod);
+});
+aiEl.addEventListener('input', e => {
+  if (e.target === aiInput()) fitAiInput();
+});
 
 // ---------------------------------------------------------------- topic links (Cmd+K)
 
@@ -1606,7 +2303,10 @@ function buildChrome() {
     '<span class="tb-sep"></span>',
     tbButton('source', icons.markdown, t('markdown'), t('openMarkdown')),
     tbButton('format', icons.format, t('format'), t('format')),
+    '<span class="tb-sep"></span>',
+    tbButton('ai', icons.sparkle, t('aiTitle'), t('aiFab')),
   ].join('');
+  updateAiFab();
   zoombar.innerHTML = `
     <button class="zb-btn" data-act="zoom-out" title="${t('zoomOut')} (${keyLabel('mod+-')})">${icons.minus}</button>
     <button id="zoom-pct" class="zb-pct" data-act="actual" title="${t('actualSize')} (${keyLabel('mod+0')})">100%</button>
@@ -1671,6 +2371,8 @@ function toolbarAction(act: string) {
       return post({ type: 'openSource' });
     case 'format':
       return toggleFormat();
+    case 'ai':
+      return S.aiOpen ? closeAI() : S.aiId ? openAI(aiIds(), aiFresh) : openAI(aiSelection());
     case 'zoom-in':
       return zoomBy(1.2);
     case 'zoom-out':
@@ -1697,6 +2399,7 @@ for (const bar of [toolbar, zoombar]) {
 }
 
 function toggleFormat(open = !S.formatOpen) {
+  if (open && S.aiOpen) closeAI();
   S.formatOpen = open;
   app.classList.toggle('format-open', open);
   buildFormat();
@@ -1941,6 +2644,8 @@ function topicMenu(id: string): MenuItem[] {
   const n = node(id)!;
   const isRoot = n === root();
   return [
+    { label: t('askAI'), run: () => openAI(id) },
+    '-',
     { label: t('addSubtopic'), key: 'Tab', run: () => addChild(id) },
     { label: t('addTopicAfter'), key: 'Enter', run: () => addSibling(id, true), disabled: isRoot },
     { label: t('addTopicBefore'), key: keyLabel('shift+Enter'), run: () => addSibling(id, false), disabled: isRoot },
@@ -1950,7 +2655,7 @@ function topicMenu(id: string): MenuItem[] {
     { label: t('insertImage'), key: `${keyLabel('mod+shift+I')}`, run: () => insertImage(id) },
     ...(n.image ? [{ label: t('removeImage'), run: () => removeImage(id) }] : []),
     { label: t('editNote'), key: 'F4', run: () => openNote(id) },
-    { label: t('insertCode'), run: () => beginCodeEdit(id, null) },
+    { label: t('insertCode'), run: () => newCodeBlock(id) },
     { label: n.link ? t('editLink') : t('addLink'), key: `${keyLabel('mod+K')}`, run: () => openLinkEditor(id) },
     ...(n.link
       ? [
@@ -1975,6 +2680,8 @@ function multiMenu(): MenuItem[] {
   const ids = topLevelSelection().filter(id => id !== root().id);
   const foldable = [...S.sel].some(id => (node(id)?.children.length ?? 0) > 0 && id !== root().id);
   return [
+    { label: t('askAI'), run: () => openAI(aiSelection()) },
+    '-',
     { label: t('copyMd'), key: `${keyLabel('mod+C')}`, run: () => writeClipboard(copyMarkdown()) },
     {
       label: t('cut'),
@@ -2205,7 +2912,8 @@ editor.addEventListener('keydown', e => {
     refreshSelection();
   } else if (k === 'Escape') {
     closeMenu();
-    if (S.imageSel) {
+    if (S.noteId) closeNote(true);
+    else if (S.imageSel) {
       S.imageSel = null;
       refreshSelection();
     } else if (S.sel.size > 1 && id) select(id, false);
@@ -2383,8 +3091,9 @@ viewport.addEventListener('mousedown', e => {
   if (act === 'link') return openTopicLink(node(id)!);
   if (act === 'copy-code') return copyCode(id, target.closest<HTMLElement>('.t-code')!);
   if (act === 'note') {
+    // resting on the icon shows the note; clicking it edits the note
     select(id);
-    return openNote(id);
+    return openNote(id, 'edit');
   }
   if (act === 'width') {
     const n = node(id)!;

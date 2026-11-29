@@ -1,5 +1,16 @@
 import type { Layout, LineStyle } from './model';
 
+/** noProvider: no Claude Code, no Codex, no API key; noKey / badKey: the API key is missing or refused. */
+export type AiErrorKind = 'notFound' | 'login' | 'limit' | 'timeout' | 'cancelled' | 'noProvider' | 'noKey' | 'badKey' | 'other';
+/** Who answered: Claude Code, Codex (GPT), or the Anthropic API. */
+export type AiProvider = 'claude' | 'codex' | 'anthropic';
+/** What happened with one source when none could answer. */
+export interface AiAttempt {
+  provider: AiProvider;
+  kind: AiErrorKind;
+  message: string;
+}
+
 export interface MindConfig {
   defaultLayout: Layout;
   defaultTheme: string;
@@ -13,7 +24,7 @@ export interface MindConfig {
 }
 
 export type ToWebview =
-  | { type: 'init'; text: string; baseUri: string | null; fileName: string; config: MindConfig; lang: string; canSaveImages: boolean }
+  | { type: 'init'; text: string; baseUri: string | null; fileName: string; config: MindConfig; lang: string; canSaveImages: boolean; aiWidth?: number }
   | { type: 'update'; text: string }
   | { type: 'ack'; text: string }
   | { type: 'config'; config: MindConfig }
@@ -21,7 +32,14 @@ export type ToWebview =
   | { type: 'selectLine'; line: number }
   /** Answer to 'spellCheck': `bad` are the misspelled ones of `words`. */
   | { type: 'spellResult'; words: string[]; bad: string[] }
-  | { type: 'spellSuggestions'; word: string; suggestions: string[] };
+  | { type: 'spellSuggestions'; word: string; suggestions: string[] }
+  /** Ask AI: a new piece of the answer, the whole reply, or why it failed. */
+  | { type: 'aiText'; id: string; text: string }
+  | { type: 'aiDone'; id: string; text: string; provider: AiProvider; model?: string }
+  /** Who will answer the next question, and with which model (shown under the input). */
+  | { type: 'aiInfo'; provider: AiProvider | null; model: string }
+  | { type: 'aiKeySaved' }
+  | { type: 'aiError'; id: string; kind: AiErrorKind; message: string; provider?: AiProvider; tried?: AiAttempt[] };
 
 export type FromWebview =
   | { type: 'ready' }
@@ -38,4 +56,13 @@ export type FromWebview =
   | { type: 'spellCheck'; words: string[] }
   | { type: 'spellSuggest'; word: string }
   /** Add a word to the user's dictionary. */
-  | { type: 'spellAdd'; word: string };
+  | { type: 'spellAdd'; word: string }
+  /** Ask AI about a topic (the system prompt is the extension's); cancel a running question. */
+  | { type: 'aiAsk'; id: string; prompt: string }
+  | { type: 'aiCancel'; id: string }
+  /** Store an Anthropic API key for Ask AI (VS Code secret storage). */
+  | { type: 'aiSetKey'; key: string }
+  | { type: 'aiInfo' }
+  | { type: 'openAiSettings' }
+  /** The Ask AI panel was resized: remember its width. */
+  | { type: 'aiWidth'; width: number };

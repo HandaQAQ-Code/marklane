@@ -3,8 +3,12 @@ import * as path from 'path';
 import { minimalSplice } from './shared/diff';
 import type { FromWebview, MindConfig, ToWebview } from './shared/protocol';
 import { SpellService } from './spellService';
+import { AiError, aiInfo, askAI, setApiKey, type AiRun } from './ai';
+import { AI_SYSTEM } from './shared/ai';
 
 export const VIEW_TYPES = ['thinkmark.editor', 'thinkmark.editor.default'] as const;
+/** The Ask AI panel's width, the same in every map. */
+const AI_WIDTH = 'thinkmark.ai.panelWidth';
 
 const IMAGE_EXT = ['png', 'jpg', 'jpeg', 'gif', 'webp', 'svg', 'bmp', 'avif'];
 
@@ -44,6 +48,10 @@ export class MindmapEditorProvider implements vscode.CustomTextEditorProvider {
       ),
     );
     return { provider, disposable };
+  }
+
+  get state(): vscode.Memento {
+    return this.context.globalState;
   }
 
   constructor(private readonly context: vscode.ExtensionContext) {
@@ -93,6 +101,8 @@ class EditorSession {
   public queue: Promise<unknown> = Promise.resolve();
   /** Set once the webview script has started and asked for the document. */
   public webviewReady = false;
+  /** Ask AI questions still running, by id. */
+  private readonly aiRuns = new Map<string, AiRun>();
 
   constructor(
     private readonly provider: MindmapEditorProvider,
@@ -128,6 +138,7 @@ class EditorSession {
     liveSessions.add(this);
     panel.onDidDispose(() => {
       liveSessions.delete(this);
+      for (const run of this.aiRuns.values()) run.cancel();
       if (provider.activeDocument === document) provider.activeDocument = undefined;
       d.forEach(x => x.dispose());
     });
@@ -150,6 +161,7 @@ class EditorSession {
             config: readConfig(),
             lang: vscode.env.language,
             canSaveImages: !!this.docDir,
+            aiWidth: this.provider.state.get<number>(AI_WIDTH),
           });
           break;
         case 'edit': {
@@ -202,6 +214,43 @@ class EditorSession {
           break;
         case 'spellAdd':
           await this.provider.spell.addWord(m.word);
+          break;
+        case 'aiAsk': {
+          const id = m.id;
+          const run = askAI(AI_SYSTEM, m.prompt, text => this.post({ type: 'aiText', id, text }));
+          this.aiRuns.set(id, run);
+          run.done.then(
+            ({ text, provider, model }) => {
+              this.post({ type: 'aiDone', id, text, provider, model });
+              void aiInfo().then(info => this.post({ type: 'aiInfo', ...info }));
+            },
+            (e: unknown) =>
+              this.post({
+                type: 'aiError',
+                id,
+                kind: e instanceof AiError ? e.kind : 'other',
+                message: e instanceof Error ? e.message : String(e),
+                provider: e instanceof AiError ? e.provider : undefined,
+                tried: e instanceof AiError ? e.tried : undefined,
+              }),
+          ).finally(() => this.aiRuns.delete(id));
+          break;
+        }
+        case 'aiCancel':
+          this.aiRuns.get(m.id)?.cancel();
+          break;
+        case 'aiSetKey':
+          await setApiKey(m.key);
+          this.post({ type: 'aiKeySaved' });
+          break;
+        case 'openAiSettings':
+          await vscode.commands.executeCommand('workbench.action.openSettings', 'thinkmark.ai');
+          break;
+        case 'aiInfo':
+          this.post({ type: 'aiInfo', ...(await aiInfo()) });
+          break;
+        case 'aiWidth':
+          await this.provider.state.update(AI_WIDTH, Math.round(m.width));
           break;
         case 'notify': {
           const fn = m.level === 'error' ? vscode.window.showErrorMessage : m.level === 'warn' ? vscode.window.showWarningMessage : vscode.window.showInformationMessage;

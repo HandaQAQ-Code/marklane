@@ -22,12 +22,12 @@ const builds = test
     ];
 
 // Spell checking: the dictionary (Hunspell en-US) is read by the extension at run time, nspell is
-// bundled into extension.js; highlight.js is bundled into webview.js. Their licenses go into the package with them.
+// bundled into extension.js; highlight.js is bundled into webview.js and @anthropic-ai/sdk into extension.js. Their licenses go into the package with them.
 if (!test) {
   mkdirSync('dist/dict', { recursive: true });
   copyFileSync('node_modules/dictionary-en/index.aff', 'dist/dict/en.aff');
   copyFileSync('node_modules/dictionary-en/index.dic', 'dist/dict/en.dic');
-  const licenses = [['nspell', 'license'], ['is-buffer', 'LICENSE'], ['dictionary-en', 'license'], ['highlight.js', 'LICENSE']].map(
+  const licenses = [['nspell', 'license'], ['is-buffer', 'LICENSE'], ['dictionary-en', 'license'], ['highlight.js', 'LICENSE'], ['@anthropic-ai/sdk', 'LICENSE']].map(
     ([pkg, file]) => `${pkg}\n${'='.repeat(pkg.length)}\n\n${readFileSync(`node_modules/${pkg}/${file}`, 'utf8').trim()}\n`,
   );
   writeFileSync('dist/THIRD-PARTY-LICENSES.txt', licenses.join('\n\n'));

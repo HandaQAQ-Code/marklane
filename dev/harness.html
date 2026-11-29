@@ -46,6 +46,24 @@
       } else if (m.type === 'spellSuggest') {
         const list = TYPOS[m.word.toLowerCase()] || [];
         send({ type: 'spellSuggestions', word: m.word, suggestions: /^[A-Z]/.test(m.word) ? list.map(s => s[0].toUpperCase() + s.slice(1)) : list });
+      } else if (m.type === 'aiAsk') {
+        // Ask AI stand-in: window.__aiReply is streamed back in pieces, or window.__aiError is returned
+        if (window.__aiError) return send({ type: 'aiError', id: m.id, ...window.__aiError });
+        const reply = window.__aiReply || 'Answer.';
+        const parts = reply.match(/[\s\S]{1,16}/g) || [];
+        let i = 0;
+        const tick = () => {
+          if (i < parts.length) {
+            send({ type: 'aiText', id: m.id, text: parts[i++] });
+            setTimeout(tick, 10);
+          } else send({ type: 'aiDone', id: m.id, text: reply, provider: window.__aiProvider || 'claude' });
+        };
+        tick();
+      } else if (m.type === 'aiInfo') {
+        send({ type: 'aiInfo', provider: 'claude', model: window.__aiModel || 'claude-opus-5-5' });
+      } else if (m.type === 'aiSetKey') {
+        window.__aiError = null;
+        send({ type: 'aiKeySaved' });
       } else if (m.type === 'spellAdd') {
         userWords.add(m.word);
         send({ type: 'config', config: config() });

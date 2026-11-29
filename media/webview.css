@@ -633,7 +633,8 @@ button {
 
 .bar,
 .card,
-#format {
+#format,
+#ai {
   background: var(--ui-bg);
   color: var(--ui-fg);
   border: 1px solid var(--ui-border);
@@ -754,6 +755,58 @@ button {
   right: calc(272px + 14px);
 }
 
+#app.ai-open #toolbar,
+#app.ai-open #drop-label {
+  left: calc((100% - var(--ai-w, 400px)) / 2);
+}
+
+#app.ai-open #zoombar {
+  right: calc(var(--ai-w, 400px) + 14px);
+}
+
+/* Ask AI in the toolbar: a dot while the hidden conversation is answering (pulsing) or has an answer you haven't seen */
+.tb-btn[data-act='ai'] {
+  position: relative;
+}
+
+.tb-btn.busy::after,
+.tb-btn.unread::after {
+  content: '';
+  position: absolute;
+  top: 5px;
+  right: 9px;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--sel);
+}
+
+.tb-btn.busy::after {
+  animation: ai-pulse 1.2s ease-in-out infinite;
+}
+
+@keyframes ai-pulse {
+  50% {
+    opacity: 0.25;
+  }
+}
+
+#app.resizing-ai,
+#app.resizing-ai * {
+  cursor: ew-resize !important;
+  user-select: none;
+}
+
+@media (max-width: 1100px) {
+  #app.ai-open .tb-btn {
+    min-width: 36px;
+    height: 36px;
+  }
+  #app.ai-open .tb-btn span {
+    display: none;
+  }
+}
+
 .zb-btn,
 .zb-pct {
   height: 28px;
@@ -855,6 +908,513 @@ button {
 
 #app.format-open #format {
   transform: none;
+}
+
+/* ------------------------------------------------------------------ Ask AI panel */
+
+#ai {
+  position: absolute;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  width: var(--ai-w, 400px);
+  max-width: 100%;
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  border-width: 0 0 0 1px;
+  border-radius: 0;
+  transform: translateX(105%);
+  transition: transform 0.18s ease;
+  z-index: 20;
+  font-size: 13px;
+}
+
+#app.ai-open #ai {
+  transform: none;
+}
+
+.ai-resize {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: -3px;
+  width: 7px;
+  cursor: ew-resize;
+}
+
+.ai-resize::after {
+  content: '';
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 3px;
+  width: 2px;
+  background: var(--ui-muted);
+  opacity: 0;
+  transition: opacity 0.12s;
+}
+
+.ai-resize:hover::after,
+#app.resizing-ai .ai-resize::after {
+  opacity: 1;
+}
+
+.ai-switch {
+  display: none;
+  align-self: flex-start;
+  align-items: center;
+  gap: 10px;
+  max-width: calc(100% - 24px);
+  box-sizing: border-box;
+  margin: 0 12px 2px;
+  padding: 4px 4px 4px 12px;
+  border-radius: 10px;
+  background: var(--ui-hover);
+  font-size: 12px;
+}
+
+.ai-switch.on {
+  display: flex;
+}
+
+/* a short name (cut to 12 characters), so the button sits right after it */
+.ai-switch-what {
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  color: var(--ui-muted);
+}
+
+.ai-switch .btn {
+  flex: none;
+  height: 26px;
+  padding: 0 12px;
+  border-radius: 7px;
+  background: var(--ui-bg);
+  box-shadow: 0 1px 2px var(--ui-shadow);
+}
+
+.ai-switch .btn:hover {
+  border-color: var(--ui-muted);
+}
+
+/* who answers, bottom left inside the input box; click: the Ask AI settings */
+.ai-model {
+  min-width: 0;
+  overflow: hidden;
+  padding: 3px 7px;
+  border: 0;
+  border-radius: 6px;
+  background: none;
+  color: var(--ui-muted);
+  font: 12px var(--font);
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  cursor: pointer;
+}
+
+.ai-model:hover {
+  color: var(--ui-fg);
+  background: var(--ui-hover);
+}
+
+.ai-head {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  padding: 12px 10px 6px;
+}
+
+.ai-heading {
+  flex: 1;
+  min-width: 0;
+  padding-top: 6px;
+}
+
+.ai-head .icon-btn {
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  border-radius: 8px;
+}
+
+.ai-head .icon-btn svg {
+  width: 21px;
+  height: 21px;
+}
+
+.ai-title {
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 20px;
+}
+
+/* what the conversation is about: one quiet line under the title */
+.ai-sub {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  color: var(--ui-muted);
+  font-size: 12px;
+  line-height: 18px;
+}
+
+.ai-sub code {
+  padding: 0;
+  background: none;
+  color: inherit;
+  font: 11.5px var(--mono);
+}
+
+.ai-body {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 4px 16px 16px;
+  line-height: 1.6;
+  user-select: text;
+}
+
+.ai-intro {
+  margin: 10px 0 0;
+  color: var(--ui-muted);
+  font-size: 12px;
+}
+
+/* quick questions: a quiet list, the text lined up with the intro, a grey row on hover */
+.ai-chips {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 1px;
+  margin: 10px -8px 0;
+}
+
+.ai-chip {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 5px 8px;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--ui-fg);
+  font: inherit;
+  font-size: 13px;
+  text-align: left;
+  cursor: pointer;
+}
+
+.ai-chip svg {
+  flex: none;
+  width: 12px;
+  height: 12px;
+  color: var(--ui-muted);
+}
+
+.ai-chip:hover {
+  background: var(--ui-hover);
+}
+
+.ai-q {
+  margin: 18px 0 8px;
+  padding: 7px 11px;
+  border-radius: 10px;
+  background: var(--ui-hover);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.ai-a p {
+  margin: 0 0 8px;
+}
+
+.ai-a ul,
+.ai-a ol {
+  margin: 0 0 8px;
+  padding-left: 20px;
+}
+
+.ai-a li > p {
+  margin: 0;
+}
+
+.ai-a .md-h {
+  font-weight: 600;
+}
+
+.ai-a code {
+  padding: 0 4px;
+  border-radius: 4px;
+  background: var(--ui-hover);
+  font: 12px var(--mono);
+}
+
+.ai-a .md-code,
+.ai-a .md-table {
+  margin: 0 0 8px;
+  padding: 7px 10px;
+  border: 1px solid var(--code-border);
+  border-radius: 6px;
+  background: var(--code-bg);
+  color: var(--code-fg);
+  font: 12px/1.5 var(--mono);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.ai-a .md-code code {
+  padding: 0;
+  background: none;
+}
+
+.ai-a blockquote {
+  margin: 0 0 8px;
+  padding-left: 10px;
+  border-left: 3px solid var(--ui-border);
+  color: var(--ui-muted);
+}
+
+.ai-a hr {
+  border: 0;
+  height: 8px;
+}
+
+.ai-wait {
+  color: var(--ui-muted);
+}
+
+.ai-cursor {
+  display: inline-block;
+  width: 7px;
+  height: 14px;
+  margin-left: 2px;
+  vertical-align: text-bottom;
+  border-radius: 1px;
+  background: var(--ui-fg);
+  animation: ai-blink 1s steps(2, start) infinite;
+}
+
+@keyframes ai-blink {
+  to {
+    visibility: hidden;
+  }
+}
+
+.ai-err {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  color: var(--spell);
+}
+
+.ai-sugg {
+  margin: 6px 0 4px;
+  padding: 10px 12px 12px;
+  border: 1px solid var(--ui-border);
+  border-radius: 10px;
+}
+
+.ai-sugg-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--ui-fg);
+}
+
+.ai-sugg-head svg {
+  width: 14px;
+  height: 14px;
+}
+
+.ai-sugg-sum {
+  margin: 4px 0 8px;
+}
+
+.ai-diff-topic {
+  margin: 10px 0 4px;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  color: var(--ui-muted);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.ai-diff-topic code {
+  padding: 0 4px;
+  border-radius: 4px;
+  background: var(--ui-hover);
+  color: inherit;
+  font: 11px var(--mono);
+}
+
+.ai-diff {
+  max-height: 340px;
+  overflow: auto;
+  padding: 6px 0;
+  border-radius: 6px;
+  background: var(--code-bg);
+  color: var(--code-fg);
+  font: 11.5px/1.55 var(--mono);
+}
+
+.dl {
+  display: flex;
+  padding: 0 8px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.dl .dm {
+  flex: 0 0 14px;
+  user-select: none;
+}
+
+.dl.add {
+  background: var(--hl-add-bg);
+}
+
+.dl.add .dm {
+  color: var(--hl-name);
+}
+
+.dl.del {
+  background: var(--hl-del-bg);
+}
+
+.dl.del .dm {
+  color: var(--hl-keyword);
+}
+
+.dl.same,
+.dl.fold {
+  color: var(--code-muted);
+}
+
+.ai-actions {
+  display: flex;
+  gap: 8px;
+  margin-top: 10px;
+}
+
+.ai-by {
+  margin: -2px 0 6px;
+  font-size: 11px;
+  color: var(--ui-muted);
+}
+
+.ai-key p {
+  margin: 0 0 8px;
+}
+
+.ai-key-row {
+  display: flex;
+  gap: 8px;
+}
+
+.ai-key-input {
+  flex: 1;
+  min-width: 0;
+  padding: 6px 10px;
+  border: 1px solid var(--ui-border);
+  border-radius: 8px;
+  outline: none;
+  background: var(--ui-hover);
+  color: var(--ui-fg);
+  font: 12px var(--mono);
+}
+
+.ai-key-input:focus {
+  border-color: var(--ui-muted);
+}
+
+.ai-done,
+.ai-note,
+.ai-none {
+  margin-top: 8px;
+  font-size: 12px;
+  color: var(--ui-muted);
+}
+
+.ai-foot {
+  padding: 8px 12px 12px;
+}
+
+/* the composer: one rounded box with the text on top, and the model and send button along its bottom */
+.ai-box {
+  border: 1px solid var(--ui-border);
+  border-radius: 12px;
+  background: var(--ui-bg);
+  box-shadow: 0 1px 3px var(--ui-shadow);
+  cursor: text;
+}
+
+.ai-box:focus-within {
+  border-color: var(--ui-muted);
+}
+
+.ai-input {
+  display: block;
+  width: 100%;
+  min-height: 32px;
+  max-height: 160px;
+  box-sizing: border-box;
+  padding: 10px 12px 2px;
+  margin: 0;
+  resize: none;
+  border: 0;
+  outline: none;
+  background: transparent;
+  color: var(--ui-fg);
+  font: 13px/1.5 var(--font);
+}
+
+.ai-tools {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 4px 6px 6px 5px;
+}
+
+.ai-send {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  border: 0;
+  border-radius: 8px;
+  background: var(--ui-fg);
+  color: var(--ui-bg);
+  cursor: pointer;
+}
+
+/* the panel is black, white and grey: its main buttons are filled with the text colour */
+#ai .btn.primary {
+  background: var(--ui-fg);
+  border-color: var(--ui-fg);
+  color: var(--ui-bg);
+}
+
+.ai-send:hover,
+#ai .btn.primary:hover {
+  opacity: 0.85;
+}
+
+.ai-send svg {
+  width: 16px;
+  height: 16px;
 }
 
 .fp-head {
@@ -1269,13 +1829,18 @@ button {
   background: var(--hl-del-bg);
 }
 
+/* the note: a yellow sticky next to its topic */
 #note {
   display: none;
   flex-direction: column;
   width: 340px;
-  height: 250px;
-  padding: 10px 12px 12px;
+  max-height: 62vh;
   box-sizing: border-box;
+  border: 1px solid var(--sticky-border);
+  border-radius: 6px;
+  background: var(--sticky-bg);
+  color: var(--sticky-fg);
+  box-shadow: 0 8px 24px var(--ui-shadow), 0 1px 3px var(--ui-shadow);
   user-select: text;
 }
 
@@ -1285,36 +1850,114 @@ button {
 
 /* a note with code: room for about 80 columns */
 #note.code {
-  width: 580px;
-  height: 340px;
+  width: 500px;
 }
 
-.note-head {
+.note-pen {
+  position: absolute;
+  top: 6px;
+  right: 6px;
   display: flex;
-  align-items: center;
-  gap: 6px;
-  margin-bottom: 8px;
+  padding: 4px;
+  border: 0;
+  border-radius: 5px;
+  background: var(--sticky-bg);
+  color: var(--sticky-muted);
+  cursor: pointer;
+  opacity: 0;
+  transition: opacity 0.12s;
+}
+
+.note-pen svg {
+  width: 14px;
+  height: 14px;
+}
+
+#note:hover .note-pen {
+  opacity: 1;
+}
+
+.note-pen:hover {
+  color: var(--sticky-fg);
+  background: var(--sticky-code);
+}
+
+.note-view {
+  overflow-y: auto;
+  padding: 12px 16px 10px 14px;
   font-size: 13px;
+  line-height: 1.65;
+  overflow-wrap: anywhere;
 }
 
-.note-ico svg {
-  width: 18px;
-  height: 18px;
-  color: var(--sel);
+.note-view > :last-child {
+  margin-bottom: 0;
 }
 
-.note-title {
-  flex: 1;
-  overflow: hidden;
-  white-space: nowrap;
-  text-overflow: ellipsis;
+.note-view p {
+  margin: 0 0 8px;
+}
+
+.note-view ul,
+.note-view ol {
+  margin: 0 0 8px;
+  padding-left: 20px;
+}
+
+.note-view li > p {
+  margin: 0;
+}
+
+.note-view .md-h {
   font-weight: 600;
+}
+
+.note-view code {
+  padding: 0 4px;
+  border-radius: 4px;
+  background: var(--sticky-code);
+  font: 12px var(--mono);
+}
+
+.note-view .md-code,
+.note-view .md-table {
+  margin: 0 0 8px;
+  padding: 7px 10px;
+  border-radius: 5px;
+  background: var(--sticky-code);
+  font: 12px/1.5 var(--mono);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.note-view .md-code code {
+  padding: 0;
+  background: none;
+}
+
+.note-view blockquote {
+  margin: 0 0 8px;
+  padding-left: 10px;
+  border-left: 3px solid var(--sticky-border);
+  color: var(--sticky-muted);
+}
+
+.note-view a {
+  color: var(--sel);
+  cursor: pointer;
+}
+
+#note.view .note-body,
+#note.view .note-hint,
+#note.edit .note-view,
+#note.edit .note-pen {
+  display: none;
 }
 
 .note-body {
   position: relative;
   display: flex;
-  flex: 1;
+  margin: 10px 12px 0;
   min-height: 0;
 }
 
@@ -1324,12 +1967,12 @@ button {
   top: 0;
   bottom: 0;
   box-sizing: border-box;
-  padding: 8px 10px;
+  padding: 2px 3px;
   border: 1px solid transparent;
   overflow: hidden;
   white-space: pre-wrap;
   overflow-wrap: break-word;
-  font: 12.5px/1.55 var(--mono);
+  font: 12.5px/1.6 var(--mono);
   color: transparent;
   pointer-events: none;
 }
@@ -1337,28 +1980,26 @@ button {
 .note-text {
   flex: 1;
   width: 100%;
+  min-height: 72px;
   box-sizing: border-box;
   resize: none;
-  padding: 8px 10px;
-  border: 1px solid var(--ui-border);
-  border-radius: 8px;
+  padding: 2px 3px;
+  border: 1px solid transparent;
   outline: none;
-  background: var(--ui-hover);
-  color: var(--ui-fg);
-  font: 12.5px/1.55 var(--mono);
+  background: transparent;
+  color: var(--sticky-fg);
+  font: 12.5px/1.6 var(--mono);
 }
 
-.note-text:focus {
-  border-color: var(--sel);
+.note-text::placeholder {
+  color: var(--sticky-muted);
 }
 
-.note-foot {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  margin-top: 8px;
+.note-hint {
+  padding: 4px 12px 8px;
   font-size: 11px;
-  color: var(--ui-muted);
+  color: var(--sticky-muted);
+  text-align: right;
 }
 
 /* ------------------------------------------------------------------ link popover (Cmd+K) */
