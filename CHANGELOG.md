@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.4.0
+
+- Ask AI: right-click a topic → **Ask AI…** (the first item) opens a panel where you ask about the topic. The answer streams in and ends with one suggested change to the topic, shown as a diff: **Apply** writes it as one undoable edit, **Dismiss** skips it. Conversations are kept per topic while the editor is open.
+- Ask AI about several topics at once: select them (Shift/Cmd-click or drag), then right-click → **Ask AI…** or click **Ask AI** in the toolbar. The model sees each topic with where it is; its suggestion can rewrite any of them, shown as one diff per topic, and **Apply** changes them all in one undoable edit.
+- **Ask AI** at the right end of the toolbar opens the panel for the selected topic, or brings back the conversation you hid. In the panel, » (top left, or `Esc`) hides it: the conversation is kept and an answer goes on, with a dot on the toolbar button; + (top right) clears every conversation and starts a new one, which is about the topic selected when you send the first question. Selecting another topic offers **Ask about this** above the input. The panel shows who will answer next and with which model, and can be widened by dragging its left edge (remembered).
+- Notes are yellow stickies: resting the mouse on a note icon shows the note rendered (code highlighted, no Markdown marks) right under the icon; clicking the icon edits it in place.
+- Only a note that is only code is drawn on the map; a note that mixes text and code stays a note, so its code no longer appears apart from the words about it.
+- Who answers: Claude Code on your Claude login, then Codex on your ChatGPT login, then the Anthropic API with a key you enter (kept in VS Code's secret storage). Setting `thinkmark.ai.provider` picks one; the CLIs run without your local settings, memory, hooks, MCP servers or tools.
+
 ## 0.3.0
 
 - Code blocks on the map: a fenced code block in a topic's note is shown under the topic, syntax-highlighted (highlight.js, light and dark colors), with the language and a **Copy** button on hover.
