@@ -46,7 +46,8 @@ const MODULE_GAP = 26;
 const X_GAP = 40;
 const Y_GAP = 12;
 const MIN_LANE_W = 400;
-const COLLAPSED_W = 62;
+/** Collapsed lane height: one parent card, not a strip. */
+const BLOCK_H = 58;
 /** One card width for every topic; drag a lane edge to change it. */
 const CARD_W_DEFAULT = 220;
 const CARD_W_MIN = 160;
@@ -438,7 +439,7 @@ export class LogicView {
 
     // Columns hug their own content; only the cards are one shared width.
     const widths = new Map<LaneKind, number>();
-    for (const lane of doc.lanes) widths.set(lane.kind, this.collapsedLanes.has(lane.kind) ? COLLAPSED_W : this.laneWidth(lane));
+    for (const lane of doc.lanes) widths.set(lane.kind, this.collapsedLanes.has(lane.kind) ? this.cardW : this.laneWidth(lane));
 
     let x = this.rootW + ROOT_GAP;
     for (const lane of doc.lanes) {
@@ -454,7 +455,7 @@ export class LogicView {
       const w = widths.get(lane.kind)!;
       const laneEl = this.buildLane(lane.kind, w, this.collapsedLanes.has(lane.kind));
       const bodyH = this.collapsedLanes.has(lane.kind) ? 0 : this.layoutLane(lane);
-      const h = this.collapsedLanes.has(lane.kind) ? 220 : HEADER_H + bodyH + PAD_BOTTOM;
+      const h = this.collapsedLanes.has(lane.kind) ? BLOCK_H : HEADER_H + bodyH + PAD_BOTTOM;
       laneEl.style.height = `${h}px`;
       this.laneH.set(lane.kind, h);
       maxH = Math.max(maxH, h);
@@ -491,7 +492,7 @@ export class LogicView {
 
   /** Where a chain hop meets a lane: the header midline, or the capsule midline. */
   private laneEdgeY(kind: LaneKind): number {
-    return this.collapsedLanes.has(kind) ? (this.laneH.get(kind) ?? 220) / 2 : HEADER_H / 2;
+    return this.collapsedLanes.has(kind) ? (this.laneH.get(kind) ?? BLOCK_H) / 2 : HEADER_H / 2;
   }
 
   /** How wide a lane must be for its deepest branch. */
@@ -512,12 +513,13 @@ export class LogicView {
     laneEl.style.left = `${this.laneX.get(kind)}px`;
     laneEl.style.width = `${w}px`;
     const tag = kind === 'solve' ? `<span class="lg-lane-tag">${escapeHtml(t('logicMainCreative'))}</span>` : '';
+    if (collapsed) laneEl.dataset.laneBtn = kind;
     laneEl.innerHTML = collapsed
-      ? `<button type="button" class="lg-lane-btn" data-lane-btn="${kind}" title="${escapeHtml(t('expand'))}">+</button>
-         <span class="lg-cap-no">${LANE_NO[kind]}</span>
-         <span class="lg-cap-name">${LANE_NAME[kind]}</span>
-         <span class="lg-cap-count">${this.countVisibleLane(kind)}</span>`
-      : `<div class="lg-lane-head">
+      ? `<span class="lg-block-no">${LANE_NO[kind]}</span>
+         <span class="lg-block-name">${LANE_NAME[kind]}</span>
+         <span class="lg-block-count">${this.countVisibleLane(kind)}</span>
+         <span class="lg-block-plus">+</span>`
+      : `<div class="lg-lane-head" data-lane-toggle="${kind}">
            <span class="lg-lane-no">${LANE_NO[kind]}</span>
            <span class="lg-lane-title"><b>${LANE_NAME[kind]}</b><i>${escapeHtml(t(LANE_SUB[kind]))}</i></span>
            ${tag}
@@ -728,6 +730,22 @@ export class LogicView {
         }
       };
       addAncestors(id!);
+      // Hovering a module lights everything under it: the whole branch, not just
+      // the card under the cursor. Leaves have no subtree, so they stay exact.
+      const addSubtree = (nid: string) => {
+        const n = this.doc?.nodeById.get(nid);
+        if (!n) return;
+        const walk = (x: LogicNode) => {
+          for (const c of this.childrenOf(x)) {
+            if (litNodes.has(c.id)) continue;
+            litNodes.add(c.id);
+            queue.push(c.id);
+            walk(c);
+          }
+        };
+        walk(n);
+      };
+      addSubtree(id!);
       while (queue.length) {
         const cur = queue.shift()!;
         for (const e of this.edgesByNode.get(cur) ?? []) {
@@ -986,9 +1004,10 @@ export class LogicView {
     });
 
     this.lanesEl.addEventListener('click', e => {
-      const b = (e.target as HTMLElement).closest<HTMLElement>('[data-lane-btn]');
+      const el = e.target as HTMLElement;
+      const b = el.closest<HTMLElement>('[data-lane-btn]') ?? el.closest<HTMLElement>('[data-lane-toggle]');
       if (!b) return;
-      const kind = b.dataset.laneBtn as LaneKind;
+      const kind = (b.dataset.laneBtn ?? b.dataset.laneToggle) as LaneKind;
       if (this.collapsedLanes.has(kind)) this.collapsedLanes.delete(kind);
       else this.collapsedLanes.add(kind);
       this.selected = null;

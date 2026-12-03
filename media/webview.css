@@ -2357,6 +2357,7 @@ button {
 
 .lg-lane-head {
   display: flex;
+  cursor: pointer;
   align-items: center;
   gap: 10px;
   height: 62px;
@@ -2430,34 +2431,51 @@ button {
   color: var(--lane);
 }
 
+/* A collapsed lane is one parent card, not a strip: the block stays clickable. */
 .lg-lane.collapsed {
   display: flex;
-  flex-direction: column;
   align-items: center;
-  gap: 10px;
-  padding: 12px 0;
-  background: var(--lane-soft);
+  gap: 9px;
+  padding: 0 14px;
+  border-radius: 12px;
+  background: var(--lg-card);
+  box-shadow: inset 3px 0 0 var(--lane);
+  cursor: pointer;
 }
 
-.lg-lane.collapsed .lg-cap-no {
+.lg-lane.collapsed:hover {
+  border-color: var(--lane);
+}
+
+.lg-block-no {
+  flex: 0 0 auto;
   font-family: var(--mono);
   font-size: 10px;
+  letter-spacing: 0.06em;
   color: var(--lane);
-  opacity: 0.7;
+  opacity: 0.75;
 }
 
-.lg-lane.collapsed .lg-cap-name {
-  writing-mode: vertical-rl;
-  font-size: 13px;
-  font-weight: 500;
-  letter-spacing: 0.14em;
+.lg-block-name {
+  font-size: 14px;
+  font-weight: 600;
   color: var(--lane);
 }
 
-.lg-lane.collapsed .lg-cap-count {
-  margin-top: auto;
+.lg-block-count {
+  margin-left: auto;
   font-size: 11px;
   color: var(--ui-muted);
+}
+
+.lg-block-plus {
+  flex: 0 0 auto;
+  color: var(--ui-muted);
+  font-size: 13px;
+}
+
+.lg-lane.collapsed:hover .lg-block-plus {
+  color: var(--lane);
 }
 
 .lg-nodes {
