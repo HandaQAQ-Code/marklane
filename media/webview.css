@@ -2661,6 +2661,41 @@ button {
   color: var(--lg-muted);
 }
 
+/* Provenance chip: the topic's PDF link, reduced to its page. */
+.lg-src {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  max-width: 100%;
+  margin-top: 7px;
+  padding: 2px 8px 2px 6px;
+  border: 1px solid var(--lg-ref);
+  border-radius: 999px;
+  background: transparent;
+  color: var(--lg-ref);
+  font-family: inherit;
+  font-size: 10.5px;
+  line-height: 1.7;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  cursor: pointer;
+  opacity: 0.9;
+  transition: background 0.12s ease, color 0.12s ease, opacity 0.12s ease;
+}
+
+.lg-src svg {
+  flex: 0 0 auto;
+  width: 11px;
+  height: 11px;
+}
+
+.lg-src:hover {
+  background: var(--lg-ref);
+  color: var(--lg-card);
+  opacity: 1;
+}
+
 .lg-text b {
   font-weight: 600;
 }

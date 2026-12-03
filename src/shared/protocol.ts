@@ -48,6 +48,8 @@ export type FromWebview =
   | { type: 'saveImage'; nodeId: string; name: string; mime: string; data: string }
   | { type: 'linkImages'; nodeId: string; uris: string[] }
   | { type: 'openLink'; href: string }
+  /** Open a source PDF at a page, a search phrase, or a vertical position (scanned pages). */
+  | { type: 'openPdf'; href: string; page?: number; search?: string; pos?: number }
   | { type: 'openImage'; src: string }
   | { type: 'openSource' }
   | { type: 'cleanupImages' }

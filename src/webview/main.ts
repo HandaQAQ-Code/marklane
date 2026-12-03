@@ -163,6 +163,9 @@ const logic = new LogicView($<HTMLDivElement>('logic'), {
   openSource() {
     post({ type: 'openSource' });
   },
+  openPdf(ref) {
+    post({ type: 'openPdf', href: ref.href, page: ref.page, search: ref.search, pos: ref.pos });
+  },
 });
 // The map's own keys are bound to the hidden editor, which loses the focus while the logic view covers it.
 document.addEventListener('keydown', e => {

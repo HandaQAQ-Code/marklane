@@ -16,6 +16,7 @@ The `.md` file stays the source of truth. Every change you make in the map (addi
 - **Three-lane logic reader.** A note whose H2s mean Problem, Solve and Result opens as three macro lanes. Problem and Result read left to right; **Solve reads right to left**, so its methods sit against the right edge of the lane and their `【Baseline】` / `【Ours】` children step left toward Problem, where the problem they answer is. Natural-language references such as `（针对：`anchor`）` become purple dashed links with no arrowhead. Any other file stays a mind map.
 - **One width, adjustable.** Every topic is the same width regardless of depth. Drag a lane's right edge to resize all the cards at once, or the This Paper card's edge to resize just that one; double-click either to reset. Both widths are remembered.
 - **Fold all.** One click in the reader's top bar collapses every branch to its top-level modules; the same button opens them all again. Individual topics keep their own circle badge with the number of hidden children.
+- **PDF provenance.** A leaf like `原文溯源：[P.4](./paper.pdf#page=4&search=cross-modal%20alignment)` renders as a page chip on the card. Clicking it opens the paper at that page — the search phrase for a text PDF, a vertical position for a scan.
 - **Fold a whole lane.** Click a lane header (Problem / Solve / Result) and that column folds down to one parent card showing its number, name and topic count; click the card to open it again. Its cross-lane links go with it.
 - **Keyboard-first editing.** `Tab` adds a subtopic, `Enter` adds a sibling, typing starts editing (IME friendly), arrow keys move around the map.
 - **Drag and drop** with explicit placement: drop above, below, as a subtopic or as a new parent.
@@ -114,6 +115,7 @@ A file with one H1 and three H2s whose titles mean **Problem**, **Solve** and **
 | `## Problem`, `## Solve`, `## Result` (Chinese titles such as `## 问题`, `## 方法`, `## 实验结果` work) | the three macro lanes, joined left to right by one arrow per gap |
 | A list item | a topic; its first **bold** phrase is its anchor, and so is a leading `问题 P1` / `方案 S1.2` / `结果 R1` |
 | `【Baseline】…` and `【Ours】…` / `【Ours · 替换】…` under a Solve or Result topic | the two comparison leaves, Baseline above Ours |
+| `` [P.4](./paper.pdf#page=4&search=...) `` under a topic | a page chip; click to open the PDF at that page (`&pos=62` for a scanned page) |
 | ``（针对：`anchor`）``, ``（验证：`anchor`）``, ``（解决：`anchor`）``, ``（对应：`anchor`）``, ``（回应：`anchor`）``, ``（->`anchor`）`` | a purple dashed causal link (no arrowhead) from the anchor's topic to this topic; lane-to-lane links are drawn heavier than leaf-to-leaf ones, and the parentheses are hidden on the map |
 
 The full rules — and a prompt you can hand to an AI — are in [docs/FORMAT.md](docs/FORMAT.md).

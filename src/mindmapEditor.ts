@@ -5,6 +5,7 @@ import type { FromWebview, MindConfig, ToWebview } from './shared/protocol';
 import { SpellService } from './spellService';
 import { AiError, aiInfo, askAI, setApiKey, type AiRun } from './ai';
 import { AI_SYSTEM } from './shared/ai';
+import { isPdfHref, parsePdfHref, pdfFragment } from './shared/pdfRef';
 
 export const VIEW_TYPES = ['marklane.editor', 'marklane.editor.default'] as const;
 /** The Ask AI panel's width, the same in every map. */
@@ -191,6 +192,9 @@ class EditorSession {
         case 'openLink':
           await this.openLink(m.href);
           break;
+        case 'openPdf':
+          await this.openPdf(m);
+          break;
         case 'openImage': {
           const uri = this.resolveLocal(m.src);
           if (uri) await vscode.commands.executeCommand('vscode.open', uri, vscode.ViewColumn.Beside);
@@ -357,12 +361,53 @@ class EditorSession {
 
   private async openLink(href: string) {
     if (!href || href.startsWith('#')) return;
+    // A provenance link is a PDF with a page; it needs the fragment kept.
+    if (isPdfHref(href)) {
+      await this.openPdf({ href, ...parsePdfHref(href) });
+      return;
+    }
     if (/^(https?|mailto|vscode):/i.test(href)) {
       await vscode.env.openExternal(vscode.Uri.parse(href));
       return;
     }
     const uri = this.resolveLocal(href);
     if (uri) await vscode.commands.executeCommand('vscode.open', uri);
+  }
+
+  /**
+   * Open a PDF at its page. A PDF editor can take the column beside the note;
+   * without one, the system reader gets the fragment (Chrome, Edge and Acrobat
+   * all honour `#page=` and `#search=`), which is the only place the fragment
+   * is not dropped on the floor.
+   */
+  private async openPdf(m: { href: string; page?: number; search?: string; pos?: number }) {
+    const frag = pdfFragment(m);
+    if (/^https?:/i.test(m.href)) {
+      await vscode.env.openExternal(vscode.Uri.parse(m.href).with({ fragment: frag }));
+      return;
+    }
+    const uri = this.resolveLocal(m.href.split('#')[0]);
+    if (!uri) {
+      void vscode.window.showWarningMessage(`Marklane: cannot resolve ${m.href}`);
+      return;
+    }
+    const target = frag ? uri.with({ fragment: frag }) : uri;
+    if (this.hasPdfEditor() || uri.scheme !== 'file') {
+      await vscode.commands.executeCommand('vscode.open', target, vscode.ViewColumn.Beside);
+      return;
+    }
+    await vscode.env.openExternal(target);
+  }
+
+  /** Is some extension registered to edit *.pdf? VS Code has no reader of its own. */
+  private hasPdfEditor(): boolean {
+    return vscode.extensions.all.some(ext => {
+      const editors = (ext.packageJSON?.contributes as { customEditors?: unknown[] } | undefined)?.customEditors;
+      return (editors ?? []).some(e => {
+        const selector = (e as { selector?: { filenamePattern?: string }[] }).selector ?? [];
+        return selector.some(s => typeof s.filenamePattern === 'string' && /\.pdf$/i.test(s.filenamePattern.replace(/^\*+/, '')));
+      });
+    });
   }
 }
 

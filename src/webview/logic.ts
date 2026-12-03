@@ -4,6 +4,7 @@
  * which document and theme to show, and forwards keys.
  */
 import type { LogicDoc, LogicEdge, LogicNode, LaneKind } from '../shared/swimlane';
+import { parsePdfRef, type PdfRef } from '../shared/pdfRef';
 import type { Theme } from './themes';
 import { escapeHtml, renderInline } from './inline';
 import { t } from './i18n';
@@ -13,6 +14,8 @@ export interface LogicHost {
   reveal(line: number): void;
   /** Open the Markdown source beside the reader. */
   openSource(): void;
+  /** Open a provenance link: the PDF, at its page, search phrase or position. */
+  openPdf(ref: PdfRef): void;
 }
 
 type Mode = 'ours' | 'baseline';
@@ -106,6 +109,8 @@ export class LogicView {
   private resizing: { sx: number; start: number; levels: number; target: 'card' | 'root' } | null = null;
   private edgeEls = new Map<string, SVGPathElement>();
   private branchEls = new Map<string, SVGPathElement>();
+  /** Provenance links by topic id, rebuilt with the layout. */
+  private srcRefs = new Map<string, PdfRef>();
   private rootEl: HTMLElement | null = null;
   private rootH = 0;
   private rootY = 0;
@@ -439,6 +444,7 @@ export class LogicView {
     this.layoutNodes.clear();
     this.edgeEls.clear();
     this.branchEls.clear();
+    this.srcRefs.clear();
     this.laneEls.clear();
     this.laneX.clear();
     this.laneW.clear();
@@ -600,7 +606,21 @@ export class LogicView {
           folded ? t('expand') : t('collapse'),
         )}">${folded ? String(this.countVisible(n)) : '−'}</button>`
       : '';
-    el.innerHTML = `${chip ? `<span class="lg-chip">${escapeHtml(chip)}</span>` : ''}<div class="lg-text">${renderInline(n.text) || '&nbsp;'}</div>${badge}`;
+    // A provenance leaf renders as a chip: the Markdown keeps the link, the card
+    // keeps the page and drops the boilerplate.
+    const pdf = parsePdfRef(n.text);
+    if (pdf) this.srcRefs.set(n.id, pdf);
+    const body = pdf ? n.text.replace(pdf.raw, '').replace(/原文溯源\s*[：:]\s*/g, '').trim() : n.text;
+    const src = pdf
+      ? `<button type="button" class="lg-src" data-src-node="${n.id}" title="${escapeHtml(t('logicOpenPdf'))}">` +
+        `<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M4 1.5h5.5L13 5v9.5H4z" fill="none" stroke="currentColor" stroke-width="1.2"/>` +
+        `<path d="M9.5 1.5V5H13" fill="none" stroke="currentColor" stroke-width="1.2"/></svg>` +
+        `<span>${escapeHtml(pdf.label)}</span></button>`
+      : '';
+    el.innerHTML =
+      `${chip ? `<span class="lg-chip">${escapeHtml(chip)}</span>` : ''}` +
+      `${body ? `<div class="lg-text">${renderInline(body)}</div>` : ''}` +
+      `${src}${badge}`;
     this.nodesEl.appendChild(el);
     const ln: LayoutNode = { n, el, w: el.offsetWidth, h: el.offsetHeight, x: 0, y: 0, sub: 0, inner: 0, absX: 0, absY: 0, dir: 1, children: [] };
     ln.children = kids.map(c => this.buildNode(c, depth + 1));
@@ -1013,6 +1033,13 @@ export class LogicView {
 
     this.nodesEl.addEventListener('click', e => {
       const t = e.target as HTMLElement;
+      const src = t.closest<HTMLElement>('[data-src-node]');
+      if (src) {
+        e.stopPropagation();
+        const ref = this.srcRefs.get(src.dataset.srcNode!);
+        if (ref) this.host.openPdf(ref);
+        return;
+      }
       const fold = t.closest<HTMLElement>('[data-fold]');
       if (fold) {
         e.stopPropagation();

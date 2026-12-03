@@ -8,3 +8,6 @@ media/webview.js.map
 .playwright-mcp/
 .DS_Store
 .workbuddy/
+dev/_profile-*/
+dev/_shot*.mjs
+dev/_*.png
