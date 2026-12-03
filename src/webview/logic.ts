@@ -414,19 +414,26 @@ export class LogicView {
   private applyThemeVars(th: Theme) {
     const s = this.el.style;
     const dark = th.dark;
-    s.setProperty('--lg-edge', dark ? '#8a93a3' : '#94a3b8');
+    s.setProperty('--lg-edge', dark ? '#9aa4b4' : '#94a3b8');
     // References have their own hue: a link is not a branch and not a lane hop.
     s.setProperty('--lg-ref', dark ? '#b4a1ff' : '#7c5cf0');
+    s.setProperty('--lg-ref-op', dark ? '0.72' : '0.5');
     s.setProperty('--lg-accent', dark ? '#7fb2ff' : '#2563eb');
     s.setProperty('--lg-accent-soft', dark ? 'rgba(127,178,255,.28)' : 'rgba(37,99,235,.18)');
     s.setProperty('--lg-problem', dark ? '#fbbf24' : '#b45309');
-    s.setProperty('--lg-problem-soft', dark ? 'rgba(251,191,36,.10)' : '#fffbeb');
+    s.setProperty('--lg-problem-soft', dark ? 'rgba(251,191,36,.16)' : '#fffbeb');
     s.setProperty('--lg-solve', dark ? '#93c5fd' : '#1d4ed8');
-    s.setProperty('--lg-solve-soft', dark ? 'rgba(147,197,253,.10)' : '#eff6ff');
+    s.setProperty('--lg-solve-soft', dark ? 'rgba(147,197,253,.16)' : '#eff6ff');
     s.setProperty('--lg-result', dark ? '#6ee7b7' : '#047857');
-    s.setProperty('--lg-result-soft', dark ? 'rgba(110,231,183,.10)' : '#ecfdf5');
-    s.setProperty('--lg-card', dark ? '#262a33' : '#ffffff');
-    s.setProperty('--lg-muted', dark ? '#a6adbb' : '#5b6472');
+    s.setProperty('--lg-result-soft', dark ? 'rgba(110,231,183,.16)' : '#ecfdf5');
+    // Three rungs of luminance: page < lane < card. In dark mode the old card was
+    // darker than its lane, so cards read as holes instead of objects.
+    s.setProperty('--lg-lane', dark ? '#24272f' : '#f6f7f9');
+    s.setProperty('--lg-lane-border', dark ? 'rgba(255,255,255,.13)' : 'rgba(17,24,39,.10)');
+    s.setProperty('--lg-card', dark ? '#2f343f' : '#ffffff');
+    s.setProperty('--lg-border', dark ? 'rgba(255,255,255,.17)' : 'rgba(17,24,39,.12)');
+    s.setProperty('--lg-baseline-bg', dark ? 'rgba(255,255,255,.035)' : 'transparent');
+    s.setProperty('--lg-muted', dark ? '#b8bfcc' : '#5b6472');
     // The chain arrows are drawn in the colour of the lane they lead into, so
     // the SVG markers need the resolved value rather than the CSS variable.
     this.laneColor = {
