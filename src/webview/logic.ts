@@ -30,6 +30,8 @@ interface LayoutNode {
   inner: number;
   absX: number;
   absY: number;
+  /** 1 = children grow right, -1 = children grow left (Solve reads back toward Problem). */
+  dir: 1 | -1;
   children: LayoutNode[];
 }
 
@@ -181,9 +183,15 @@ export class LogicView {
     if (this.selected && !doc.nodeById.has(this.selected)) this.selected = null;
     this.layout();
     this.refreshTop();
+    // The panel can still be zero-sized on the first paint; in that case keep the
+    // flag and try once the browser has laid the stage out.
     if (this.shouldFit) {
-      this.shouldFit = false;
-      this.fit();
+      this.shouldFit = !this.fit();
+      if (this.shouldFit) {
+        requestAnimationFrame(() => {
+          if (this.shouldFit && this.visible) this.shouldFit = !this.fit();
+        });
+      }
     }
   }
 
@@ -402,6 +410,8 @@ export class LogicView {
     const s = this.el.style;
     const dark = th.dark;
     s.setProperty('--lg-edge', dark ? '#8a93a3' : '#94a3b8');
+    // References have their own hue: a link is not a branch and not a lane hop.
+    s.setProperty('--lg-ref', dark ? '#b4a1ff' : '#7c5cf0');
     s.setProperty('--lg-accent', dark ? '#7fb2ff' : '#2563eb');
     s.setProperty('--lg-accent-soft', dark ? 'rgba(127,178,255,.28)' : 'rgba(37,99,235,.18)');
     s.setProperty('--lg-problem', dark ? '#fbbf24' : '#b45309');
@@ -544,6 +554,17 @@ export class LogicView {
     return count;
   }
 
+  /**
+   * Solve grows right-to-left: its modules sit against the lane's right edge and
+   * their Baseline / Ours children step left toward Problem, so a method and the
+   * problem it answers sit on the same horizontal band.
+   */
+  private laneIsRtl(lane: LogicDoc['lanes'][number]): boolean {
+    if (lane.kind !== 'solve') return false;
+    const walk = (n: LogicNode): boolean => (this.folded.has(n.id) ? false : this.childrenOf(n).length > 0);
+    return lane.nodes.some(n => walk(n));
+  }
+
   /** Position the lane's trees; returns the height used inside it. */
   private layoutLane(lane: LogicDoc['lanes'][number]): number {
     const roots: LayoutNode[] = [];
@@ -554,9 +575,11 @@ export class LogicView {
     }
     for (const r of roots) this.measure(r);
     let y = PAD_TOP;
-    const laneX = this.laneX.get(lane.kind)! + PAD_X;
+    const left = this.laneX.get(lane.kind)! + PAD_X;
+    const right = this.laneX.get(lane.kind)! + (this.laneW.get(lane.kind) ?? 0) - PAD_X;
+    const rtl = this.laneIsRtl(lane);
     for (const r of roots) {
-      this.place(r, laneX, HEADER_H + y);
+      this.place(r, rtl ? right - r.w : left, HEADER_H + y, rtl ? -1 : 1);
       y += r.sub + MODULE_GAP;
     }
     for (const r of roots) this.paint(r);
@@ -579,7 +602,7 @@ export class LogicView {
       : '';
     el.innerHTML = `${chip ? `<span class="lg-chip">${escapeHtml(chip)}</span>` : ''}<div class="lg-text">${renderInline(n.text) || '&nbsp;'}</div>${badge}`;
     this.nodesEl.appendChild(el);
-    const ln: LayoutNode = { n, el, w: el.offsetWidth, h: el.offsetHeight, x: 0, y: 0, sub: 0, inner: 0, absX: 0, absY: 0, children: [] };
+    const ln: LayoutNode = { n, el, w: el.offsetWidth, h: el.offsetHeight, x: 0, y: 0, sub: 0, inner: 0, absX: 0, absY: 0, dir: 1, children: [] };
     ln.children = kids.map(c => this.buildNode(c, depth + 1));
     this.layoutNodes.set(n.id, ln);
     return ln;
@@ -596,16 +619,20 @@ export class LogicView {
     return ln.sub;
   }
 
-  private place(ln: LayoutNode, x: number, top: number) {
+  private place(ln: LayoutNode, x: number, top: number, dir: 1 | -1 = 1) {
+    ln.dir = dir;
+    ln.el.classList.toggle('rtl', dir < 0);
     ln.x = x;
     ln.y = top + (ln.sub - ln.h) / 2;
     ln.absX = x;
     ln.absY = ln.y;
     if (!ln.children.length) return;
-    const cx = x + ln.w + X_GAP;
     let cy = top + (ln.sub - ln.inner) / 2;
     for (const c of ln.children) {
-      this.place(c, cx, cy);
+      // Mirrored lanes fork left: the parent keeps the edge nearest its own lane
+      // boundary, so the children line up next to the lane before it.
+      const cx = dir > 0 ? x + ln.w + X_GAP : x - X_GAP - c.w;
+      this.place(c, cx, cy, dir);
       cy += c.sub + Y_GAP;
     }
   }
@@ -635,16 +662,11 @@ export class LogicView {
   private drawEdges() {
     const doc = this.doc;
     if (!doc) return;
-    const dark = !!this.th?.dark;
-    const normal = dark ? '#5f6b7d' : '#94a3b8';
-    const lit = dark ? '#7fb2ff' : '#2563eb';
     const marker = (id: string, stroke: string, w: number) =>
       `<marker id="${id}" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="${w}" markerHeight="${w}" orient="auto-start-reverse">` +
       `<path d="M2 1L8 5L2 9" fill="none" stroke="${stroke}" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></marker>`;
     const defs =
       `<defs>` +
-      marker('lg-arrow', normal, 6) +
-      marker('lg-arrow-lit', lit, 6) +
       marker('lg-chain-problem', this.laneColor.problem, 8.5) +
       marker('lg-chain-solve', this.laneColor.solve, 8.5) +
       marker('lg-chain-result', this.laneColor.result, 8.5) +
@@ -682,15 +704,18 @@ export class LogicView {
       const d = `M${x1.toFixed(1)},${h.y1.toFixed(1)} C${(x1 + bend).toFixed(1)},${h.y1.toFixed(1)} ${(x2 - bend).toFixed(1)},${h.y2.toFixed(1)} ${x2.toFixed(1)},${h.y2.toFixed(1)}`;
       parts.push(`<path class="lg-chain lane-${h.kind}" d="${d}" marker-end="url(#lg-chain-${h.kind})"/>`);
     }
-    // Branches inside a lane: smooth left-to-right forks, one per parent → child.
+    // Branches inside a lane: smooth forks, one per parent → child. Solve grows
+    // leftwards, so its curve leaves the parent's left edge and enters the
+    // child's right edge.
     for (const ln of this.layoutNodes.values()) {
       for (const c of ln.children) {
-        const x1 = ln.absX + ln.w;
+        const sign = c.dir;
+        const x1 = sign > 0 ? ln.absX + ln.w : ln.absX;
         const y1 = ln.absY + ln.h / 2;
-        const x2 = c.absX;
+        const x2 = sign > 0 ? c.absX : c.absX + c.w;
         const y2 = c.absY + c.h / 2;
-        const bend = Math.max(22, Math.min(96, (x2 - x1) * 0.52));
-        const d = `M${x1.toFixed(1)},${y1.toFixed(1)} C${(x1 + bend).toFixed(1)},${y1.toFixed(1)} ${(x2 - bend).toFixed(1)},${y2.toFixed(1)} ${x2.toFixed(1)},${y2.toFixed(1)}`;
+        const bend = Math.max(22, Math.min(96, Math.abs(x2 - x1) * 0.52));
+        const d = `M${x1.toFixed(1)},${y1.toFixed(1)} C${(x1 + bend * sign).toFixed(1)},${y1.toFixed(1)} ${(x2 - bend * sign).toFixed(1)},${y2.toFixed(1)} ${x2.toFixed(1)},${y2.toFixed(1)}`;
         parts.push(`<path class="lg-branch lane-${c.n.lane}" data-branch="${c.n.id}" d="${d}" fill="none"/>`);
       }
     }
@@ -711,20 +736,22 @@ export class LogicView {
     for (const g of groups.values()) {
       const { a, b } = g;
       drawn.push(g.edges.map(e => e.id));
-      const x1 = a.absX + a.w;
+      // A reference is a link, not a flow: no arrowhead. Which edge it leaves and
+      // enters depends on where the two cards are, so a left-growing Solve child
+      // is still met on its near side instead of being crossed.
+      const rightward = b.absX + b.w / 2 >= a.absX + a.w / 2;
+      const sign = rightward ? 1 : -1;
+      const x1 = rightward ? a.absX + a.w : a.absX;
       const y1 = a.absY + a.h / 2;
-      const x2 = b.absX;
+      const x2 = rightward ? b.absX : b.absX + b.w;
       const y2 = b.absY + b.h / 2;
       const bend = Math.max(44, Math.min(190, Math.abs(x2 - x1) * 0.42));
-      const c1 = x1 + bend;
-      const c2 = x2 - bend;
+      const c1 = x1 + bend * sign;
+      const c2 = x2 - bend * sign;
       const d = `M${x1.toFixed(1)},${y1.toFixed(1)} C${c1.toFixed(1)},${y1.toFixed(1)} ${c2.toFixed(1)},${y2.toFixed(1)} ${x2.toFixed(1)},${y2.toFixed(1)}`;
       const tier = a.n.depth === 0 && b.n.depth === 0 ? 'macro' : 'micro';
       const tip = g.edges.map(e => `${e.trigger} · ${e.anchor}`).join('\n');
-      parts.push(
-        `<path class="lg-edge ${tier}" data-edge="${g.edges[0].id}" d="${d}" marker-end="url(#lg-arrow)">` +
-          `<title>${escapeHtml(tip)}</title></path>`,
-      );
+      parts.push(`<path class="lg-edge ${tier}" data-edge="${g.edges[0].id}" d="${d}"><title>${escapeHtml(tip)}</title></path>`);
     }
     this.edgesEl.innerHTML = defs + parts.join('');
     const paths = [...this.edgesEl.querySelectorAll<SVGPathElement>('.lg-edge')];
@@ -802,7 +829,6 @@ export class LogicView {
       const on = active && litEdges.has(eid);
       el.classList.toggle('lit', on);
       el.classList.toggle('dim', active && !on);
-      el.setAttribute('marker-end', on ? 'url(#lg-arrow-lit)' : 'url(#lg-arrow)');
     }
     for (const [cid, el] of this.branchEls) {
       const p = this.parents.get(cid);
@@ -851,16 +877,18 @@ export class LogicView {
     this.zoomAt(r.left + r.width / 2, r.top + r.height / 2, this.view.s * f);
   }
 
-  private fit() {
-    if (!this.worldW || !this.worldH) return;
+  /** Frame the whole world. Returns false when the stage has no size yet. */
+  private fit(): boolean {
+    if (!this.worldW || !this.worldH) return false;
     const r = this.stage.getBoundingClientRect();
-    if (!r.width || !r.height) return;
+    if (!r.width || !r.height) return false;
     const pad = 44;
     const s = Math.min((r.width - pad * 2) / this.worldW, (r.height - pad * 2) / this.worldH, 1);
     this.view.s = Math.min(MAX_SCALE, Math.max(MIN_SCALE, s));
     this.view.x = (r.width - this.worldW * this.view.s) / 2;
     this.view.y = (r.height - this.worldH * this.view.s) / 2;
     this.applyView();
+    return true;
   }
 
   private bind() {
