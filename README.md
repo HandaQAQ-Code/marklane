@@ -14,6 +14,7 @@ The `.md` file stays the source of truth. Every change you make in the map (addi
 
 - **Markdown in, Markdown out.** Headings and lists become topics; paragraphs, code blocks and tables become topic notes. Editing a topic changes only that topic's line, and your heading levels, list markers and indentation are kept.
 - **Three-lane logic reader.** A note whose H2s mean Problem, Solve and Result opens as three macro lanes, each a left-to-right tree. `【Baseline】` and `【Ours】` leaves stand side by side, and natural-language references such as `（针对：`anchor`）` become cross-lane causal arrows. Any other file stays a mind map.
+- **Fold all.** One click in the reader's top bar collapses every branch to its top-level modules; the same button opens them all again. Individual topics keep their own circle badge with the number of hidden children.
 - **Keyboard-first editing.** `Tab` adds a subtopic, `Enter` adds a sibling, typing starts editing (IME friendly), arrow keys move around the map.
 - **Drag and drop** with explicit placement: drop above, below, as a subtopic or as a new parent.
 - **Box selection** and group actions: move, delete, copy, fold, link or tick several topics at once.
@@ -136,6 +137,8 @@ The full rules — and a prompt you can hand to an AI — are in [docs/FORMAT.md
   - 【Baseline】61.2
   - 【Ours · 新增】67.9
 ```
+
+Reading controls sit in the top bar: **Ours / Baseline**, **Show the original method**, **Fold all** and **Markdown**. A lane header collapses that lane; a topic's circle badge folds its own branch and shows how many topics are hidden.
 
 - **Ours / Baseline** at the top switches between the full picture and the paper's original skeleton. In Ours mode, **Show the original method** toggles the Baseline leaves.
 - **− / +** on a lane folds it into a capsule; every causal arrow in or out of that lane disappears with it.

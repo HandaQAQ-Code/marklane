@@ -2292,6 +2292,12 @@ button {
   background: var(--ui-hover);
 }
 
+.lg-tools button.on {
+  border-color: var(--lg-accent);
+  background: var(--lg-accent-soft);
+  color: var(--lg-accent);
+}
+
 .lg-stage {
   position: relative;
   flex: 1;

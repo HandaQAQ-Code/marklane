@@ -116,4 +116,6 @@ Asked for: a fixed AI chatbot in the bottom-right that opens the panel; the curr
 
 **Spotlight.** Hover or click starts at the topic and walks up to its module; ancestors go into the queue, not just the lit set, then the edge graph is traversed in both directions. A third-level leaf therefore reaches its module and then the whole Problem → Solve → Result chain. Unrelated topics and edges drop to opacity 0.15.
 
+**Fold.** A topic with children carries a circle badge: `−` when open, otherwise the number of descendants it hides. The badge folds only that branch. **Fold all** in the top bar is the document-level version — it folds every topic that shows children, at every depth, leaving the top-level modules of each lane, then fits the smaller world. The label flips to **Expand all** once nothing is left open, so the same button always undoes the last state; it reflects the state rather than remembering it, so folding one topic by hand flips the label back to **Fold all**.
+
 **Completion.** `shared/reference.ts` is a pure helper for the trigger context; `completion.ts` only wraps it in `CompletionItem`s. `onLanguage:markdown` activation makes it work in a plain Markdown editor too, not only while the custom editor is open.

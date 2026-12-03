@@ -112,6 +112,7 @@ export class LogicView {
   <span class="lg-count"></span>
   <span class="lg-flex"></span>
   <div class="lg-tools">
+    <button type="button" data-act="fold">${escapeHtml(t('logicFoldAll'))}</button>
     <button type="button" data-act="source">${escapeHtml(t('markdown'))}</button>
     <button type="button" data-zoom="out" title="${escapeHtml(t('zoomOut'))}">−</button>
     <span class="lg-pct" title="${escapeHtml(t('logicPanHint'))}">100%</span>
@@ -267,11 +268,45 @@ export class LogicView {
     return count;
   }
 
+  /** Every node that currently shows children, at any depth: the scope of "fold all". */
+  private foldable(): LogicNode[] {
+    const out: LogicNode[] = [];
+    const walk = (n: LogicNode) => {
+      const kids = this.childrenOf(n);
+      if (!kids.length) return;
+      out.push(n);
+      for (const c of kids) walk(c);
+    };
+    for (const lane of this.doc?.lanes ?? []) for (const n of lane.nodes) walk(n);
+    return out;
+  }
+
+  /** One click: collapse every branch to its top-level modules, or open them all again. */
+  private toggleFoldAll() {
+    const nodes = this.foldable();
+    const all = nodes.length > 0 && nodes.every(n => this.folded.has(n.id));
+    if (all) this.folded.clear();
+    else for (const n of nodes) this.folded.add(n.id);
+    this.selected = null;
+    this.hover = null;
+    this.layout();
+    this.fit();
+  }
+
   private refreshTop() {
     this.top.querySelectorAll<HTMLElement>('[data-mode]').forEach(b => b.classList.toggle('on', b.dataset.mode === this.mode));
     this.check.checked = this.mode === 'ours' && this.showBaseline;
     this.check.disabled = this.mode === 'baseline';
     if (!this.doc) return;
+    const nodes = this.foldable();
+    const allFolded = nodes.length > 0 && nodes.every(n => this.folded.has(n.id));
+    const foldBtn = this.top.querySelector<HTMLElement>('[data-act="fold"]');
+    if (foldBtn) {
+      const label = t(allFolded ? 'logicExpandAll' : 'logicFoldAll');
+      foldBtn.textContent = label;
+      foldBtn.title = label;
+      foldBtn.classList.toggle('on', allFolded);
+    }
     const edges = this.edgeEls.size;
     this.countEl.textContent = `${t('logicNodes').replace('{0}', String(this.layoutNodes.size))} · ${t('logicLinks').replace('{0}', String(edges))}`;
   }
@@ -688,6 +723,11 @@ export class LogicView {
 
   private bind() {
     this.top.addEventListener('click', e => {
+      const fold = (e.target as HTMLElement).closest<HTMLElement>('[data-act="fold"]');
+      if (fold) {
+        this.toggleFoldAll();
+        return;
+      }
       const src = (e.target as HTMLElement).closest<HTMLElement>('[data-act="source"]');
       if (src) {
         this.host.openSource();
