@@ -45,16 +45,18 @@ const PAD_BOTTOM = 26;
 const MODULE_GAP = 26;
 const X_GAP = 40;
 const Y_GAP = 12;
-const MIN_LANE_W = 560;
+const MIN_LANE_W = 400;
 const COLLAPSED_W = 62;
+/** One card width for every topic; drag a lane edge to change it. */
+const CARD_W_DEFAULT = 220;
+const CARD_W_MIN = 160;
+const CARD_W_MAX = 460;
+const CARD_W_KEY = 'marklane.logicCardW';
 const LANE_GAP = 112;
 const ROOT_W = 190;
 const ROOT_GAP = 76;
-const NODE_W = [196, 206, 170];
 const MIN_SCALE = 0.08;
 const MAX_SCALE = 2.2;
-
-const widthFor = (depth: number) => NODE_W[Math.min(depth, 2)];
 
 export class LogicView {
   private readonly top: HTMLElement;
@@ -89,6 +91,8 @@ export class LogicView {
   private laneW = new Map<LaneKind, number>();
   private laneH = new Map<LaneKind, number>();
   private laneColor: Record<LaneKind, string> = { problem: '#b45309', solve: '#1d4ed8', result: '#047857' };
+  private cardW = CARD_W_DEFAULT;
+  private resizing: { sx: number; start: number; levels: number } | null = null;
   private edgeEls = new Map<string, SVGPathElement>();
   private branchEls = new Map<string, SVGPathElement>();
   private rootEl: HTMLElement | null = null;
@@ -135,6 +139,12 @@ export class LogicView {
     this.edgesEl = el.querySelector('.lg-edges') as SVGSVGElement;
     this.countEl = el.querySelector('.lg-count') as HTMLElement;
     this.check = el.querySelector('.lg-check input') as HTMLInputElement;
+    try {
+      const saved = Number(localStorage.getItem(CARD_W_KEY));
+      if (Number.isFinite(saved) && saved >= CARD_W_MIN && saved <= CARD_W_MAX) this.cardW = saved;
+    } catch {
+      /* storage can be unavailable; the default is fine */
+    }
     this.bind();
   }
 
@@ -281,6 +291,36 @@ export class LogicView {
     return out;
   }
 
+  /**
+   * Levels of a lane's deepest visible branch. Dividing the drag by it keeps the
+   * lane edge under the cursor instead of running away from it.
+   */
+  private laneLevels(kind: LaneKind): number {
+    let best = 1;
+    const walk = (n: LogicNode): number => {
+      const kids = this.folded.has(n.id) ? [] : this.childrenOf(n);
+      return kids.length ? 1 + Math.max(...kids.map(walk)) : 1;
+    };
+    const lane = this.doc?.lanes.find(l => l.kind === kind);
+    for (const n of lane?.nodes ?? []) best = Math.max(best, walk(n));
+    return best;
+  }
+
+  private setCardW(w: number) {
+    const next = Math.round(Math.min(CARD_W_MAX, Math.max(CARD_W_MIN, w)));
+    if (next === this.cardW) return;
+    this.cardW = next;
+    this.layout();
+  }
+
+  private saveWidth() {
+    try {
+      localStorage.setItem(CARD_W_KEY, String(this.cardW));
+    } catch {
+      /* ignore */
+    }
+  }
+
   /** One click: collapse every branch to its top-level modules, or open them all again. */
   private toggleFoldAll() {
     const nodes = this.foldable();
@@ -350,6 +390,7 @@ export class LogicView {
     this.lanesEl.innerHTML = '';
     this.rootEl = null;
 
+    // Columns hug their own content; only the cards are one shared width.
     const widths = new Map<LaneKind, number>();
     for (const lane of doc.lanes) widths.set(lane.kind, this.collapsedLanes.has(lane.kind) ? COLLAPSED_W : this.laneWidth(lane));
 
@@ -409,8 +450,8 @@ export class LogicView {
   private laneWidth(lane: LogicDoc['lanes'][number]): number {
     const extent = (n: LogicNode): number => {
       const kids = this.folded.has(n.id) ? [] : this.childrenOf(n);
-      if (!kids.length) return widthFor(n.depth);
-      return widthFor(n.depth) + X_GAP + Math.max(...kids.map(extent));
+      if (!kids.length) return this.cardW;
+      return this.cardW + X_GAP + Math.max(...kids.map(extent));
     };
     const deepest = lane.nodes.length ? Math.max(...lane.nodes.map(extent)) : MIN_LANE_W - PAD_X * 2;
     return Math.max(MIN_LANE_W, deepest + PAD_X * 2);
@@ -434,7 +475,8 @@ export class LogicView {
            ${tag}
            <span class="lg-lane-count">${this.countVisibleLane(kind)}</span>
            <button type="button" class="lg-lane-btn" data-lane-btn="${kind}" title="${escapeHtml(t('collapse'))}">−</button>
-         </div>`;
+         </div>
+         <div class="lg-grip" data-grip="${kind}" title="${escapeHtml(t('logicWidthGrip'))}"></div>`;
     this.lanesEl.appendChild(laneEl);
     this.laneEls.set(kind, laneEl);
     return laneEl;
@@ -478,7 +520,7 @@ export class LogicView {
     const kids = folded ? [] : kidsAll;
     el.className = `lg-node role-${n.role} lane-${n.lane} depth-${Math.min(depth, 3)}${folded ? ' folded' : ''}`;
     el.dataset.id = n.id;
-    el.style.width = `${widthFor(depth)}px`;
+    el.style.width = `${this.cardW}px`;
     const chip = n.role === 'baseline' ? 'Baseline' : n.role === 'ours' ? `Ours${n.variant ? ` · ${n.variant}` : ''}` : '';
     const badge = kidsAll.length
       ? `<button type="button" class="lg-fold${folded ? ' collapsed' : ''}" data-fold="${n.id}" title="${escapeHtml(
@@ -771,15 +813,35 @@ export class LogicView {
       { passive: false },
     );
 
+    this.lanesEl.addEventListener('mousedown', e => {
+      const grip = (e.target as HTMLElement).closest('.lg-grip');
+      if (!grip) return;
+      e.preventDefault();
+      e.stopPropagation();
+      const kind = (grip as HTMLElement).dataset.grip as LaneKind;
+      this.resizing = { sx: e.clientX, start: this.cardW, levels: this.laneLevels(kind) };
+      this.el.classList.add('resizing');
+    });
+    this.lanesEl.addEventListener('dblclick', e => {
+      if (!(e.target as HTMLElement).closest('.lg-grip')) return;
+      this.setCardW(CARD_W_DEFAULT);
+      this.saveWidth();
+    });
+
     this.stage.addEventListener('mousedown', e => {
       if (e.button !== 0 && e.button !== 1) return;
       const t = e.target as HTMLElement;
-      if (t.closest('.lg-node') || t.closest('button')) return;
+      if (t.closest('.lg-node') || t.closest('.lg-grip') || t.closest('button')) return;
       this.panning = { sx: e.clientX, sy: e.clientY, vx: this.view.x, vy: this.view.y, moved: false };
       this.stage.classList.add('panning');
       e.preventDefault();
     });
     window.addEventListener('mousemove', e => {
+      const r = this.resizing;
+      if (r) {
+        this.setCardW(r.start + (e.clientX - r.sx) / this.view.s / r.levels);
+        return;
+      }
       const g = this.panning;
       if (!g) return;
       const dx = e.clientX - g.sx;
@@ -789,7 +851,16 @@ export class LogicView {
       this.view.y = g.vy + dy;
       this.applyView();
     });
+    const endResize = () => {
+      if (!this.resizing) return false;
+      this.resizing = null;
+      this.el.classList.remove('resizing');
+      this.saveWidth();
+      return true;
+    };
+    window.addEventListener('blur', () => void endResize());
     window.addEventListener('mouseup', () => {
+      if (endResize()) return;
       const g = this.panning;
       if (!g) return;
       this.panning = null;
