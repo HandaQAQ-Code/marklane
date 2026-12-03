@@ -14,7 +14,7 @@ The `.md` file stays the source of truth. Every change you make in the map (addi
 
 - **Markdown in, Markdown out.** Headings and lists become topics; paragraphs, code blocks and tables become topic notes. Editing a topic changes only that topic's line, and your heading levels, list markers and indentation are kept.
 - **Three-lane logic reader.** A note whose H2s mean Problem, Solve and Result opens as three macro lanes, each a left-to-right tree. `【Baseline】` and `【Ours】` leaves stand side by side, and natural-language references such as `（针对：`anchor`）` become cross-lane causal arrows. Any other file stays a mind map.
-- **One width, adjustable.** Every topic is the same width regardless of depth, and every card in the reader wraps at the same measure. Drag a lane's right edge to make all the cards wider or narrower (double-click it to reset); the choice is remembered.
+- **One width, adjustable.** Every topic is the same width regardless of depth. Drag a lane's right edge to resize all the cards at once, or the This Paper card's edge to resize just that one; double-click either to reset. Both widths are remembered.
 - **Fold all.** One click in the reader's top bar collapses every branch to its top-level modules; the same button opens them all again. Individual topics keep their own circle badge with the number of hidden children.
 - **Keyboard-first editing.** `Tab` adds a subtopic, `Enter` adds a sibling, typing starts editing (IME friendly), arrow keys move around the map.
 - **Drag and drop** with explicit placement: drop above, below, as a subtopic or as a new parent.
@@ -139,7 +139,7 @@ The full rules — and a prompt you can hand to an AI — are in [docs/FORMAT.md
   - 【Ours · 新增】67.9
 ```
 
-Reading controls sit in the top bar: **Ours / Baseline**, **Show the original method**, **Fold all** and **Markdown**. A lane header collapses that lane; a topic's circle badge folds its own branch and shows how many topics are hidden. The small grip on a lane's right edge sets the card width for all three lanes.
+Reading controls sit in the top bar: **Ours / Baseline**, **Show the original method**, **Select / Edit**, **Fold all** and **Markdown**. A lane header collapses that lane; a topic's circle badge folds its own branch and shows how many topics are hidden; double-clicking a topic folds it too. **Select** keeps every drag a pan by making card text unselectable, **Edit** lets you select and copy it.
 
 - **Ours / Baseline** at the top switches between the full picture and the paper's original skeleton. In Ours mode, **Show the original method** toggles the Baseline leaves.
 - **− / +** on a lane folds it into a capsule; every causal arrow in or out of that lane disappears with it.

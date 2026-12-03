@@ -53,8 +53,13 @@ const CARD_W_MIN = 160;
 const CARD_W_MAX = 460;
 const CARD_W_KEY = 'marklane.logicCardW';
 const LANE_GAP = 112;
-const ROOT_W = 190;
+/** The This Paper card has its own width; its grip sits on its right edge. */
+const ROOT_W_DEFAULT = 220;
+const ROOT_W_MIN = 150;
+const ROOT_W_MAX = 520;
+const ROOT_W_KEY = 'marklane.logicRootW';
 const ROOT_GAP = 76;
+const TEXT_MODE_KEY = 'marklane.logicTextMode';
 const MIN_SCALE = 0.08;
 const MAX_SCALE = 2.2;
 
@@ -92,7 +97,10 @@ export class LogicView {
   private laneH = new Map<LaneKind, number>();
   private laneColor: Record<LaneKind, string> = { problem: '#b45309', solve: '#1d4ed8', result: '#047857' };
   private cardW = CARD_W_DEFAULT;
-  private resizing: { sx: number; start: number; levels: number } | null = null;
+  private rootW = ROOT_W_DEFAULT;
+  /** select: text cannot be selected, so a drag always pans. edit: text can be selected. */
+  private textMode: 'select' | 'edit' = 'select';
+  private resizing: { sx: number; start: number; levels: number; target: 'card' | 'root' } | null = null;
   private edgeEls = new Map<string, SVGPathElement>();
   private branchEls = new Map<string, SVGPathElement>();
   private rootEl: HTMLElement | null = null;
@@ -113,6 +121,10 @@ export class LogicView {
     <button type="button" data-mode="baseline">${escapeHtml(t('logicBaseline'))}</button>
   </div>
   <label class="lg-check"><input type="checkbox" checked><span>${escapeHtml(t('logicShowBaseline'))}</span></label>
+  <div class="lg-seg lg-textmode" role="group">
+    <button type="button" data-textmode="select">${escapeHtml(t('logicSelectMode'))}</button>
+    <button type="button" data-textmode="edit">${escapeHtml(t('logicEditMode'))}</button>
+  </div>
   <span class="lg-count"></span>
   <span class="lg-flex"></span>
   <div class="lg-tools">
@@ -142,9 +154,13 @@ export class LogicView {
     try {
       const saved = Number(localStorage.getItem(CARD_W_KEY));
       if (Number.isFinite(saved) && saved >= CARD_W_MIN && saved <= CARD_W_MAX) this.cardW = saved;
+      const root = Number(localStorage.getItem(ROOT_W_KEY));
+      if (Number.isFinite(root) && root >= ROOT_W_MIN && root <= ROOT_W_MAX) this.rootW = root;
+      if (localStorage.getItem(TEXT_MODE_KEY) === 'edit') this.textMode = 'edit';
     } catch {
-      /* storage can be unavailable; the default is fine */
+      /* storage can be unavailable; the defaults are fine */
     }
+    this.applyTextMode();
     this.bind();
   }
 
@@ -224,6 +240,12 @@ export class LogicView {
     set('.lg-check span', 'logicShowBaseline');
     set('[data-zoom="fit"]', 'logicFit');
     set('[data-act="source"]', 'markdown');
+    set('[data-textmode="select"]', 'logicSelectMode');
+    set('[data-textmode="edit"]', 'logicEditMode');
+    const sel = this.top.querySelector<HTMLElement>('[data-textmode="select"]');
+    if (sel) sel.title = t('logicSelectHint');
+    const ed = this.top.querySelector<HTMLElement>('[data-textmode="edit"]');
+    if (ed) ed.title = t('logicEditHint');
     const fit = this.top.querySelector<HTMLElement>('[data-zoom="fit"]');
     if (fit) fit.title = t('fit');
     const out = this.top.querySelector<HTMLElement>('[data-zoom="out"]');
@@ -313,12 +335,36 @@ export class LogicView {
     this.layout();
   }
 
-  private saveWidth() {
+  private setRootW(w: number) {
+    const next = Math.round(Math.min(ROOT_W_MAX, Math.max(ROOT_W_MIN, w)));
+    if (next === this.rootW) return;
+    this.rootW = next;
+    this.layout();
+  }
+
+  private saveWidths() {
     try {
       localStorage.setItem(CARD_W_KEY, String(this.cardW));
+      localStorage.setItem(ROOT_W_KEY, String(this.rootW));
     } catch {
       /* ignore */
     }
+  }
+
+  /** Select mode also makes a drag on a card pan instead of selecting its text. */
+  private setTextMode(mode: 'select' | 'edit') {
+    this.textMode = mode;
+    this.applyTextMode();
+    try {
+      localStorage.setItem(TEXT_MODE_KEY, mode);
+    } catch {
+      /* ignore */
+    }
+  }
+
+  private applyTextMode() {
+    this.el.classList.toggle('text-edit', this.textMode === 'edit');
+    this.top.querySelectorAll<HTMLElement>('[data-textmode]').forEach(b => b.classList.toggle('on', b.dataset.textmode === this.textMode));
   }
 
   /** One click: collapse every branch to its top-level modules, or open them all again. */
@@ -394,7 +440,7 @@ export class LogicView {
     const widths = new Map<LaneKind, number>();
     for (const lane of doc.lanes) widths.set(lane.kind, this.collapsedLanes.has(lane.kind) ? COLLAPSED_W : this.laneWidth(lane));
 
-    let x = ROOT_W + ROOT_GAP;
+    let x = this.rootW + ROOT_GAP;
     for (const lane of doc.lanes) {
       const w = widths.get(lane.kind)!;
       this.laneX.set(lane.kind, x);
@@ -434,8 +480,10 @@ export class LogicView {
   private buildRoot(title: string) {
     const el = document.createElement('div');
     el.className = 'lg-root';
-    el.style.width = `${ROOT_W}px`;
-    el.innerHTML = `<span class="lg-root-label">This Paper</span><div class="lg-root-title">${renderInline(title)}</div>`;
+    el.style.width = `${this.rootW}px`;
+    el.innerHTML =
+      `<span class="lg-root-label">This Paper</span><div class="lg-root-title">${renderInline(title)}</div>` +
+      `<div class="lg-grip lg-grip-root" data-grip="root" title="${escapeHtml(t('logicWidthGrip'))}"></div>`;
     this.nodesEl.appendChild(el);
     this.rootEl = el;
     this.rootH = el.offsetHeight;
@@ -592,7 +640,7 @@ export class LogicView {
     const lanes = doc.lanes;
     if (this.rootEl && lanes.length) {
       hops.push({
-        x1: ROOT_W,
+        x1: this.rootW,
         y1: this.rootY + this.rootH / 2,
         x2: this.laneX.get(lanes[0].kind)!,
         y2: this.laneEdgeY(lanes[0].kind),
@@ -785,6 +833,11 @@ export class LogicView {
         this.fit();
         return;
       }
+      const tm = (e.target as HTMLElement).closest<HTMLElement>('[data-textmode]');
+      if (tm) {
+        this.setTextMode(tm.dataset.textmode as 'select' | 'edit');
+        return;
+      }
       const z = (e.target as HTMLElement).closest<HTMLElement>('[data-zoom]');
       if (!z) return;
       if (z.dataset.zoom === 'in') this.zoomAtCenter(1.2);
@@ -813,19 +866,24 @@ export class LogicView {
       { passive: false },
     );
 
-    this.lanesEl.addEventListener('mousedown', e => {
+    this.el.addEventListener('mousedown', e => {
       const grip = (e.target as HTMLElement).closest('.lg-grip');
       if (!grip) return;
       e.preventDefault();
       e.stopPropagation();
-      const kind = (grip as HTMLElement).dataset.grip as LaneKind;
-      this.resizing = { sx: e.clientX, start: this.cardW, levels: this.laneLevels(kind) };
+      const kind = (grip as HTMLElement).dataset.grip!;
+      this.resizing =
+        kind === 'root'
+          ? { sx: e.clientX, start: this.rootW, levels: 1, target: 'root' }
+          : { sx: e.clientX, start: this.cardW, levels: this.laneLevels(kind as LaneKind), target: 'card' };
       this.el.classList.add('resizing');
     });
-    this.lanesEl.addEventListener('dblclick', e => {
-      if (!(e.target as HTMLElement).closest('.lg-grip')) return;
-      this.setCardW(CARD_W_DEFAULT);
-      this.saveWidth();
+    this.el.addEventListener('dblclick', e => {
+      const grip = (e.target as HTMLElement).closest<HTMLElement>('.lg-grip');
+      if (!grip) return;
+      if (grip.dataset.grip === 'root') this.setRootW(ROOT_W_DEFAULT);
+      else this.setCardW(CARD_W_DEFAULT);
+      this.saveWidths();
     });
 
     this.stage.addEventListener('mousedown', e => {
@@ -839,7 +897,9 @@ export class LogicView {
     window.addEventListener('mousemove', e => {
       const r = this.resizing;
       if (r) {
-        this.setCardW(r.start + (e.clientX - r.sx) / this.view.s / r.levels);
+        const next = r.start + (e.clientX - r.sx) / this.view.s / r.levels;
+        if (r.target === 'root') this.setRootW(next);
+        else this.setCardW(next);
         return;
       }
       const g = this.panning;
@@ -855,7 +915,7 @@ export class LogicView {
       if (!this.resizing) return false;
       this.resizing = null;
       this.el.classList.remove('resizing');
-      this.saveWidth();
+      this.saveWidths();
       return true;
     };
     window.addEventListener('blur', () => void endResize());
@@ -891,6 +951,18 @@ export class LogicView {
         const line = this.doc?.nodeById.get(id)?.line;
         if (line !== undefined) this.host.reveal(line);
       }
+    });
+    this.nodesEl.addEventListener('dblclick', e => {
+      if (this.textMode === 'edit') return;
+      const t = e.target as HTMLElement;
+      if (t.closest('button') || t.closest('.lg-grip')) return;
+      const nodeEl = t.closest<HTMLElement>('.lg-node');
+      if (!nodeEl || !nodeEl.querySelector('.lg-fold')) return;
+      e.preventDefault();
+      const id = nodeEl.dataset.id!;
+      if (this.folded.has(id)) this.folded.delete(id);
+      else this.folded.add(id);
+      this.layout();
     });
     this.nodesEl.addEventListener('mouseover', e => {
       const nodeEl = (e.target as HTMLElement).closest<HTMLElement>('.lg-node');
