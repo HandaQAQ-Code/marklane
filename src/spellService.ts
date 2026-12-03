@@ -7,7 +7,7 @@ const WORD = /^[A-Za-z]+(?:'[A-Za-z]+)*$/;
 const isWord = (w: unknown): w is string => typeof w === 'string' && w.length <= 60 && WORD.test(w);
 
 function userWords(): string[] {
-  const v = vscode.workspace.getConfiguration('thinkmark').get<unknown>(SETTING);
+  const v = vscode.workspace.getConfiguration('marklane').get<unknown>(SETTING);
   return Array.isArray(v) ? v.filter((w): w is string => typeof w === 'string') : [];
 }
 
@@ -28,7 +28,7 @@ export class SpellService {
         const [aff, dic] = await Promise.all([read('en.aff'), read('en.dic')]);
         return new SpellChecker(aff, dic);
       } catch (err) {
-        console.error('Thinkmark: could not load the spelling dictionary', err);
+        console.error('Marklane: could not load the spelling dictionary', err);
         return undefined;
       }
     })());
@@ -50,7 +50,7 @@ export class SpellService {
   /** "Add to Dictionary": the word goes into the user settings, which every open map then picks up. */
   async addWord(word: unknown): Promise<void> {
     if (!isWord(word)) return;
-    const config = vscode.workspace.getConfiguration('thinkmark');
+    const config = vscode.workspace.getConfiguration('marklane');
     const saved = config.inspect<unknown>(SETTING)?.globalValue;
     const words = Array.isArray(saved) ? saved.filter((w): w is string => typeof w === 'string') : [];
     if (words.includes(word)) return;

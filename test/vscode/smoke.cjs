@@ -27,15 +27,15 @@ exports.run = async function run() {
     fs.writeFileSync(mdPath, original);
     const uri = vscode.Uri.file(mdPath);
 
-    const ext = vscode.extensions.all.find(e => e.packageJSON.name === 'thinkmark');
+    const ext = vscode.extensions.all.find(e => e.packageJSON.name === 'marklane');
     const api = await ext.activate();
     check('extension activates', ext.isActive);
     const cmds = await vscode.commands.getCommands(true);
-    check('commands registered', ['thinkmark.openAsMindMap', 'thinkmark.openToSide', 'thinkmark.openSource', 'thinkmark.newMindMap'].every(c => cmds.includes(c)));
+    check('commands registered', ['marklane.openAsMindMap', 'marklane.openToSide', 'marklane.openSource', 'marklane.newMindMap'].every(c => cmds.includes(c)));
 
-    await vscode.commands.executeCommand('vscode.openWith', uri, 'thinkmark.editor');
+    await vscode.commands.executeCommand('vscode.openWith', uri, 'marklane.editor');
     const tab = vscode.window.tabGroups.activeTabGroup.activeTab;
-    check('opens in the custom editor', tab && tab.input instanceof vscode.TabInputCustom && tab.input.viewType === 'thinkmark.editor', tab && tab.label);
+    check('opens in the custom editor', tab && tab.input instanceof vscode.TabInputCustom && tab.input.viewType === 'marklane.editor', tab && tab.label);
 
     const session = await waitFor(() => [...api.liveSessions].find(s => s.document.uri.fsPath === uri.fsPath && s.webviewReady));
     check('webview script runs and requests the document', !!session);
@@ -112,7 +112,7 @@ exports.run = async function run() {
     const afterAdd = await api.spell.check(['wrod', 'wrood']);
     check('"Add to Dictionary" saves the word in the user settings', reconfigured && afterAdd.join() === 'wrood', {
       afterAdd,
-      userWords: vscode.workspace.getConfiguration('thinkmark').get('spellCheck.userWords'),
+      userWords: vscode.workspace.getConfiguration('marklane').get('spellCheck.userWords'),
     });
 
     // ---- images: nothing is deleted automatically; the cleanup command finds leftovers ----
@@ -126,7 +126,7 @@ exports.run = async function run() {
     const mapPath = path.join(cdir, 'map.md');
     fs.writeFileSync(mapPath, '# Map\n\n- old ![](assets/old.png)\n- kept ![](assets/kept.png)\n- linked ![](../linked/outside.png)\n');
     const mapUri = vscode.Uri.file(mapPath);
-    await vscode.commands.executeCommand('vscode.openWith', mapUri, 'thinkmark.editor');
+    await vscode.commands.executeCommand('vscode.openWith', mapUri, 'marklane.editor');
     const s2 = await waitFor(() => [...api.liveSessions].find(s => s.document.uri.fsPath === mapPath && s.webviewReady));
     const has = f => fs.existsSync(path.join(cdir, f));
     await s2.onMessage({ type: 'edit', text: '# Map\n\n- old\n- kept ![](assets/kept.png)\n- linked\n' });

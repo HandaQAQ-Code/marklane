@@ -6,9 +6,9 @@ import { SpellService } from './spellService';
 import { AiError, aiInfo, askAI, setApiKey, type AiRun } from './ai';
 import { AI_SYSTEM } from './shared/ai';
 
-export const VIEW_TYPES = ['thinkmark.editor', 'thinkmark.editor.default'] as const;
+export const VIEW_TYPES = ['marklane.editor', 'marklane.editor.default'] as const;
 /** The Ask AI panel's width, the same in every map. */
-const AI_WIDTH = 'thinkmark.ai.panelWidth';
+const AI_WIDTH = 'marklane.ai.panelWidth';
 
 const IMAGE_EXT = ['png', 'jpg', 'jpeg', 'gif', 'webp', 'svg', 'bmp', 'avif'];
 
@@ -16,7 +16,7 @@ const IMAGE_EXT = ['png', 'jpg', 'jpeg', 'gif', 'webp', 'svg', 'bmp', 'avif'];
 export const liveSessions = new Set<EditorSession>();
 
 export function readConfig(): MindConfig {
-  const c = vscode.workspace.getConfiguration('thinkmark');
+  const c = vscode.workspace.getConfiguration('marklane');
   return {
     defaultLayout: c.get('defaultLayout', 'map'),
     defaultTheme: c.get('defaultTheme', 'auto'),
@@ -119,7 +119,7 @@ class EditorSession {
     );
     d.push(
       vscode.workspace.onDidChangeConfiguration(e => {
-        if (e.affectsConfiguration('thinkmark')) this.post({ type: 'config', config: readConfig() });
+        if (e.affectsConfiguration('marklane')) this.post({ type: 'config', config: readConfig() });
       }),
     );
     d.push(
@@ -168,7 +168,7 @@ class EditorSession {
           const text = m.text;
           this.queue = this.queue
             .then(() => this.applyText(text))
-            .catch(err => vscode.window.showErrorMessage(`Thinkmark: could not update the file: ${err}`))
+            .catch(err => vscode.window.showErrorMessage(`Marklane: could not update the file: ${err}`))
             .then(() => this.post({ type: 'ack', text: this.document.getText() }));
           break;
         }
@@ -181,7 +181,7 @@ class EditorSession {
         case 'linkImages': {
           const uri = m.uris.map(u => vscode.Uri.parse(u)).find(u => IMAGE_EXT.includes(ext(u.path)));
           if (!uri) {
-            vscode.window.showWarningMessage('Thinkmark: drop an image file (png, jpg, gif, svg, webp…).');
+            vscode.window.showWarningMessage('Marklane: drop an image file (png, jpg, gif, svg, webp…).');
             break;
           }
           const src = await this.importImage(uri);
@@ -198,7 +198,7 @@ class EditorSession {
           break;
         }
         case 'cleanupImages':
-          await vscode.commands.executeCommand('thinkmark.cleanupImages', this.document.uri);
+          await vscode.commands.executeCommand('marklane.cleanupImages', this.document.uri);
           break;
         case 'openSource':
           await vscode.commands.executeCommand('vscode.openWith', this.document.uri, 'default', vscode.ViewColumn.Beside);
@@ -244,7 +244,7 @@ class EditorSession {
           this.post({ type: 'aiKeySaved' });
           break;
         case 'openAiSettings':
-          await vscode.commands.executeCommand('workbench.action.openSettings', 'thinkmark.ai');
+          await vscode.commands.executeCommand('workbench.action.openSettings', 'marklane.ai');
           break;
         case 'aiInfo':
           this.post({ type: 'aiInfo', ...(await aiInfo()) });
@@ -254,12 +254,12 @@ class EditorSession {
           break;
         case 'notify': {
           const fn = m.level === 'error' ? vscode.window.showErrorMessage : m.level === 'warn' ? vscode.window.showWarningMessage : vscode.window.showInformationMessage;
-          fn(`Thinkmark: ${m.message}`);
+          fn(`Marklane: ${m.message}`);
           break;
         }
       }
     } catch (err) {
-      vscode.window.showErrorMessage(`Thinkmark: ${err instanceof Error ? err.message : String(err)}`);
+      vscode.window.showErrorMessage(`Marklane: ${err instanceof Error ? err.message : String(err)}`);
     }
   }
 
@@ -292,13 +292,13 @@ class EditorSession {
 
   private imageFolder(): vscode.Uri | undefined {
     if (!this.docDir) return undefined;
-    const folder = vscode.workspace.getConfiguration('thinkmark', this.document.uri).get('imageFolder', 'assets');
+    const folder = vscode.workspace.getConfiguration('marklane', this.document.uri).get('imageFolder', 'assets');
     return vscode.Uri.joinPath(this.docDir, folder);
   }
 
   private async pickImage(nodeId: string) {
     if (!this.docDir) {
-      vscode.window.showWarningMessage('Thinkmark: save the Markdown file first, then insert images.');
+      vscode.window.showWarningMessage('Marklane: save the Markdown file first, then insert images.');
       return;
     }
     const picked = await vscode.window.showOpenDialog({
@@ -330,7 +330,7 @@ class EditorSession {
   private async saveImage(nodeId: string, name: string, mime: string, data: string) {
     const folder = this.imageFolder();
     if (!folder) {
-      vscode.window.showWarningMessage('Thinkmark: save the Markdown file first, then paste images.');
+      vscode.window.showWarningMessage('Marklane: save the Markdown file first, then paste images.');
       return;
     }
     await vscode.workspace.fs.createDirectory(folder);

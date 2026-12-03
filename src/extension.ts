@@ -1,5 +1,6 @@
 import * as vscode from 'vscode';
 import { forgetApiKey, initAi } from './ai';
+import { registerReferenceCompletion } from './completion';
 import { ImageCleanup } from './imageCleanup';
 import { liveSessions, MindmapEditorProvider, VIEW_TYPES } from './mindmapEditor';
 
@@ -21,6 +22,7 @@ export function activate(context: vscode.ExtensionContext) {
   initAi(context.secrets, context.globalState);
   const { provider, disposable } = MindmapEditorProvider.register(context);
   context.subscriptions.push(disposable);
+  registerReferenceCompletion(context);
 
   const targetUri = (uri?: vscode.Uri) => {
     if (uri instanceof vscode.Uri) return uri;
@@ -28,29 +30,29 @@ export function activate(context: vscode.ExtensionContext) {
   };
 
   context.subscriptions.push(
-    vscode.commands.registerCommand('thinkmark.openAsMindMap', async (uri?: vscode.Uri) => {
+    vscode.commands.registerCommand('marklane.openAsMindMap', async (uri?: vscode.Uri) => {
       const target = targetUri(uri);
-      if (!target) return vscode.window.showInformationMessage('Thinkmark: open a Markdown file first.');
+      if (!target) return vscode.window.showInformationMessage('Marklane: open a Markdown file first.');
       await vscode.commands.executeCommand('vscode.openWith', target, VIEW_TYPES[0]);
     }),
-    vscode.commands.registerCommand('thinkmark.openToSide', async (uri?: vscode.Uri) => {
+    vscode.commands.registerCommand('marklane.openToSide', async (uri?: vscode.Uri) => {
       const target = targetUri(uri);
-      if (!target) return vscode.window.showInformationMessage('Thinkmark: open a Markdown file first.');
+      if (!target) return vscode.window.showInformationMessage('Marklane: open a Markdown file first.');
       await vscode.commands.executeCommand('vscode.openWith', target, VIEW_TYPES[0], vscode.ViewColumn.Beside);
     }),
-    vscode.commands.registerCommand('thinkmark.openSource', async (uri?: vscode.Uri) => {
+    vscode.commands.registerCommand('marklane.openSource', async (uri?: vscode.Uri) => {
       const target = uri instanceof vscode.Uri ? uri : provider.activeDocument?.uri;
       if (!target) return;
       await vscode.commands.executeCommand('vscode.openWith', target, 'default', vscode.ViewColumn.Beside);
     }),
-    vscode.commands.registerCommand('thinkmark.cleanupImages', (uri?: vscode.Uri) =>
+    vscode.commands.registerCommand('marklane.cleanupImages', (uri?: vscode.Uri) =>
       cleanup.cleanupCommand(uri instanceof vscode.Uri ? uri : vscode.window.activeTextEditor?.document.uri ?? provider.activeDocument?.uri),
     ),
-    vscode.commands.registerCommand('thinkmark.forgetApiKey', async () => {
+    vscode.commands.registerCommand('marklane.forgetApiKey', async () => {
       await forgetApiKey();
-      vscode.window.showInformationMessage('Thinkmark: the Anthropic API key for Ask AI has been removed.');
+      vscode.window.showInformationMessage('Marklane: the Anthropic API key for Ask AI has been removed.');
     }),
-    vscode.commands.registerCommand('thinkmark.newMindMap', async () => {
+    vscode.commands.registerCommand('marklane.newMindMap', async () => {
       const folder = vscode.workspace.workspaceFolders?.[0]?.uri;
       const uri = await vscode.window.showSaveDialog({
         defaultUri: folder ? vscode.Uri.joinPath(folder, 'mindmap.md') : undefined,

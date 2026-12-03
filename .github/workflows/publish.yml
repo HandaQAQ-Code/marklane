@@ -33,4 +33,4 @@ jobs:
       - run: npm run typecheck
       - run: npm test
       - run: npm run package
-      - run: npx vsce publish --oidc --packagePath "thinkmark-$VERSION.vsix"
+      - run: npx vsce publish --oidc --packagePath "marklane-$VERSION.vsix"

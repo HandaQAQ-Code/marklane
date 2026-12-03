@@ -1,5 +1,5 @@
 /**
- * Ask AI: who answers, in this order (setting thinkmark.ai.provider = auto):
+ * Ask AI: who answers, in this order (setting marklane.ai.provider = auto):
  *   1. Claude Code (`claude -p`) on the user's own login,
  *   2. Codex (`codex exec`, GPT) on the user's ChatGPT login,
  *   3. the Anthropic API with a key the user enters (kept in VS Code's secret storage).
@@ -38,8 +38,8 @@ interface ProviderRun {
 }
 
 const TIMEOUT_MS = 5 * 60_000;
-const KEY_SECRET = 'thinkmark.ai.anthropicApiKey';
-const config = () => vscode.workspace.getConfiguration('thinkmark');
+const KEY_SECRET = 'marklane.ai.anthropicApiKey';
+const config = () => vscode.workspace.getConfiguration('marklane');
 const home = os.homedir();
 const expand = (p: string) => p.trim().replace(/^~(?=\/|$)/, home);
 
@@ -51,7 +51,7 @@ export function initAi(store: vscode.SecretStorage, state: vscode.Memento) {
 }
 
 /** The model Claude Code really used last time, by what was asked for (a setting or alias like "opus"). */
-const SEEN = 'thinkmark.ai.seenModels';
+const SEEN = 'marklane.ai.seenModels';
 const seen = () => memory?.get<Record<string, string>>(SEEN) ?? {};
 function rememberModel(asked: string, actual: string) {
   if (actual && seen()[asked] !== actual) void memory?.update(SEEN, { ...seen(), [asked]: actual });
@@ -101,7 +101,7 @@ function runCli(file: string, args: string[], env: NodeJS.ProcessEnv, stdin: str
   let child: ChildProcess | undefined;
   let cancelled = false;
   const done = new Promise<string>((resolve, reject) => {
-    const sandbox = path.join(os.tmpdir(), 'thinkmark-ai');
+    const sandbox = path.join(os.tmpdir(), 'marklane-ai');
     fs.mkdirSync(sandbox, { recursive: true });
     const proc = (child = spawn(file, args, { cwd: sandbox, env, stdio: ['pipe', 'pipe', 'pipe'] }));
     let buffered = '';

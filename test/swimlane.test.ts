@@ -1,0 +1,186 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { parseMarkdown } from '../src/shared/markdown';
+import { laneOf, parseSwimlane, type LogicDoc, type LogicNode } from '../src/shared/swimlane';
+
+let seq = 0;
+const parse = (md: string) => parseMarkdown(md, { rootText: 'file', genId: () => 's' + ++seq });
+
+const DOC = `# Paper
+
+## Problem
+
+- **A** first problem
+- **B** second problem
+
+## Solve
+
+- **M1**（针对：\`A\`）
+  - 【Baseline】base one
+  - 【Ours · 替换】ours one
+    - detail
+- **M2**（针对：\`B\`、\`A\`）
+  - 【Baseline】base two
+  - 【Ours】ours two
+
+## Result
+
+- **R1**（验证：\`M1\`）
+  - 【Baseline】61
+  - 【Ours · 新增】68
+    - deep
+      - deeper
+`;
+
+const logic = (md = DOC): LogicDoc => {
+  const d = parseSwimlane(parse(md));
+  assert.ok(d, 'expected a three-lane document');
+  return d;
+};
+
+const node = (d: LogicDoc, anchor: string): LogicNode => {
+  const n = [...d.nodeById.values()].find(x => x.anchor === anchor);
+  assert.ok(n, `no node with anchor ${anchor}`);
+  return n;
+};
+
+test('lane titles, English and Chinese', () => {
+  assert.equal(laneOf('Problem'), 'problem');
+  assert.equal(laneOf('Problems & Motivation'), 'problem');
+  assert.equal(laneOf('Proposed Method'), 'solve');
+  assert.equal(laneOf('Experimental Results'), 'result');
+  assert.equal(laneOf('问题与痛点'), 'problem');
+  assert.equal(laneOf('核心方法'), 'solve');
+  assert.equal(laneOf('实验结果'), 'result');
+  assert.equal(laneOf('Discussion'), undefined);
+});
+
+test('a document without the three lanes stays a mind map', () => {
+  assert.equal(parseSwimlane(parse('# Paper\n\n## Problem\n\n- a\n\n## Solve\n\n- b\n')), null);
+  assert.equal(parseSwimlane(parse('## Problem\n\n- a\n\n## Solve\n\n- b\n\n## Result\n\n- c\n')), null);
+});
+
+test('the three lanes are read in order, with the H1 as title', () => {
+  const d = logic();
+  assert.equal(d.title, 'Paper');
+  assert.deepEqual(
+    d.lanes.map(l => l.kind),
+    ['problem', 'solve', 'result'],
+  );
+  assert.deepEqual(
+    d.lanes.map(l => l.nodes.length),
+    [2, 2, 1],
+  );
+  assert.equal(d.lanes[0].title, 'Problem');
+});
+
+test('the first bold phrase is the anchor, and it stays in the displayed text', () => {
+  const d = logic();
+  assert.equal(node(d, 'A').text, '**A** first problem');
+  assert.equal(node(d, 'M1').anchor, 'M1');
+});
+
+test('Baseline / Ours tags become roles and are removed from the text', () => {
+  const d = logic();
+  const m1 = node(d, 'M1');
+  assert.equal(m1.role, 'module');
+  const [base, ours] = m1.children;
+  assert.equal(base.role, 'baseline');
+  assert.equal(base.text, 'base one');
+  assert.equal(ours.role, 'ours');
+  assert.equal(ours.variant, '替换');
+  assert.equal(ours.text, 'ours one');
+  assert.equal(ours.children[0].text, 'detail');
+});
+
+test('references are removed from the text and resolved to cross-lane edges', () => {
+  const d = logic();
+  const m1 = node(d, 'M1');
+  assert.equal(m1.text, '**M1**');
+  assert.deepEqual(m1.refs, [{ trigger: '针对', anchor: 'A' }]);
+
+  const a = node(d, 'A');
+  const m2 = node(d, 'M2');
+  const b = node(d, 'B');
+  const pairs = d.edges.map(e => `${d.nodeById.get(e.from)!.anchor}->${d.nodeById.get(e.to)!.anchor}`);
+  assert.deepEqual(pairs.sort(), ['A->M1', 'A->M2', 'B->M2', 'M1->R1']);
+  assert.ok(d.edges.every(e => e.fromLane && e.toLane));
+  assert.ok(d.edges.some(e => e.from === a.id && e.to === m1.id));
+  assert.ok(d.edges.some(e => e.from === b.id && e.to === m2.id));
+});
+
+test('one reference can fan out to several anchors', () => {
+  const d = logic();
+  const m2 = node(d, 'M2');
+  const incoming = d.edges.filter(e => e.to === m2.id);
+  assert.equal(incoming.length, 2);
+  assert.deepEqual(incoming.map(e => e.anchor).sort(), ['A', 'B']);
+});
+
+test('substring references match a longer anchor (fuzzy, no backticks)', () => {
+  const d = logic(`# Paper
+
+## Problem
+
+- **主干特征提取层** 细节
+
+## Solve
+
+- **模块**（针对：主干特征提取）
+
+## Result
+
+- **结果**（验证：主干特征提取层）
+`);
+  const mod = node(d, '模块');
+  assert.equal(mod.refs[0].anchor, '主干特征提取');
+  assert.ok(d.edges.some(e => e.to === mod.id));
+  assert.equal(d.edges.length, 2);
+});
+
+test('half-width parentheses and colons work', () => {
+  const d = logic(`# Paper
+
+## Problem
+
+- **A** problem
+
+## Solve
+
+- **模块** (解决: A)
+
+## Result
+
+- **结果** (验证: 模块)
+`);
+  assert.equal(d.edges.length, 2);
+  assert.equal(node(d, '模块').text, '**模块**');
+});
+
+test('deeper leaves keep their depth', () => {
+  const d = logic();
+  const deeper = [...d.nodeById.values()].find(n => n.text === 'deeper');
+  assert.ok(deeper);
+  assert.equal(deeper.depth, 3);
+});
+
+test('Baseline / Ours tags are only special in Solve and Result', () => {
+  const d = logic(`# Paper
+
+## Problem
+
+- 【Baseline】**P** still problem text
+
+## Solve
+
+- **M**（针对：\`P\`）
+  - 【Ours】ours
+
+## Result
+
+- **R**（验证：\`M\`）
+`);
+  const p = node(d, 'P');
+  assert.equal(p.role, 'plain');
+  assert.ok(p.text.startsWith('【Baseline】'));
+});

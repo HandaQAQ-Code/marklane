@@ -1,10 +1,10 @@
 <p align="center">
-  <img src="media/icon.png" alt="Thinkmark icon" width="112">
+  <img src="media/icon.png" alt="Marklane icon" width="112">
 </p>
 
-<h1 align="center">Thinkmark</h1>
+<h1 align="center">Marklane</h1>
 
-<p align="center">Edit Markdown files as XMind-style mind maps in VS Code.</p>
+<p align="center">Edit Markdown as an XMind-style mind map, or read a paper as three causal lanes.</p>
 
 The `.md` file stays the source of truth. Every change you make in the map (adding, renaming, moving or deleting topics, images, notes, links, layout) is written back to the Markdown as a normal VS Code edit, so undo, redo, dirty state and save all work as usual. Every change you make to the text shows up in the map right away.
 
@@ -13,6 +13,7 @@ The `.md` file stays the source of truth. Every change you make in the map (addi
 ## Features
 
 - **Markdown in, Markdown out.** Headings and lists become topics; paragraphs, code blocks and tables become topic notes. Editing a topic changes only that topic's line, and your heading levels, list markers and indentation are kept.
+- **Three-lane logic reader.** A note whose H2s mean Problem, Solve and Result opens as three macro lanes, each a left-to-right tree. `【Baseline】` and `【Ours】` leaves stand side by side, and natural-language references such as `（针对：`anchor`）` become cross-lane causal arrows. Any other file stays a mind map.
 - **Keyboard-first editing.** `Tab` adds a subtopic, `Enter` adds a sibling, typing starts editing (IME friendly), arrow keys move around the map.
 - **Drag and drop** with explicit placement: drop above, below, as a subtopic or as a new parent.
 - **Box selection** and group actions: move, delete, copy, fold, link or tick several topics at once.
@@ -32,29 +33,21 @@ The `.md` file stays the source of truth. Every change you make in the map (addi
 
 ## Installation
 
-Install **Thinkmark** from the [Visual Studio Marketplace](https://marketplace.visualstudio.com/items?itemName=illusion77.thinkmark): search for "Thinkmark" in the Extensions view, or run
+Marklane is not on the Marketplace yet. Build the VSIX and install it:
 
 ```sh
-code --install-extension illusion77.thinkmark
-```
-
-Requires VS Code 1.80 or newer.
-
-To build it from source instead:
-
-```sh
-git clone https://github.com/illusion77/thinkmark.git
-cd thinkmark
 npm install
 npm run package
-code --install-extension thinkmark-*.vsix
+code --install-extension marklane-*.vsix
 ```
+
+If you already have the package, `code --install-extension marklane-0.5.0.vsix` is enough. Requires VS Code 1.80 or newer.
 
 ## Usage
 
 - Click the mind map icon in the title bar of a Markdown editor to open the map beside the text.
-- Or right-click a `.md` file and choose **Open as Mind Map**, or run **Thinkmark: Open as Mind Map** from the Command Palette.
-- **Thinkmark: New Mind Map…** creates a new file from a template.
+- Or right-click a `.md` file and choose **Open as Mind Map**, or run **Marklane: Open as Mind Map** from the Command Palette.
+- **Marklane: New Mind Map…** creates a new file from a template.
 - Files named `*.mm.md` or `*.mindmap.md` open as a mind map by default.
 - Click **Markdown** in the toolbar to show the source next to the map.
 
@@ -91,7 +84,7 @@ Consistency vs availability for the alias namespace.
 - SQL vs NoSQL
 ```
 
-New topics follow the style of their siblings. A topic without siblings becomes a heading for the first two levels of the map and a list item below that (setting `thinkmark.headingLevels`).
+New topics follow the style of their siblings. A topic without siblings becomes a heading for the first two levels of the map and a list item below that (setting `marklane.headingLevels`).
 
 In the mind map structure, main topics are placed on the right of the central topic. A main topic you move to the left is marked with `<!-- mindmap: left -->`, which Markdown previews do not show. A topic width you set by dragging is stored the same way, e.g. `<!-- mindmap: width=320 -->` or `<!-- mindmap: left, width=320 -->`.
 
@@ -105,6 +98,51 @@ mindmap:
   lineStyle: elbow   # curve | elbow | straight
 ---
 ```
+
+## Logic reader
+
+A file with one H1 and three H2s whose titles mean **Problem**, **Solve** and **Result** opens as a three-lane reader instead of a mind map. Nothing new is written into the Markdown: the file stays a normal, readable note.
+
+![Three-lane logic reader](docs/images/logic-reader.png)
+
+| Markdown | Reader |
+| --- | --- |
+| The H1 | the **This Paper** entry card at the far left, feeding the first lane |
+| `## Problem`, `## Solve`, `## Result` (Chinese titles such as `## 问题`, `## 方法`, `## 实验结果` work) | the three macro lanes, joined left to right by one arrow per gap |
+| A list item | a topic; its first **bold** phrase is its anchor |
+| `【Baseline】…` and `【Ours】…` / `【Ours · 替换】…` under a Solve or Result topic | the two comparison leaves, Baseline above Ours |
+| ``（针对：`anchor`）``, ``（验证：`anchor`）``, ``（解决：`anchor`）``, ``（对应：`anchor`）``, ``（->`anchor`）`` | a dashed causal arrow from the anchor's topic to this topic; the parentheses are hidden on the map |
+
+The full rules — and a prompt you can hand to an AI — are in [docs/FORMAT.md](docs/FORMAT.md).
+
+```markdown
+# 面向暗光场景的多模态语义分割
+
+## Problem
+
+- **可见光图像分辨率受限**
+  - 夜间照度低于 1 lux 时，有效像素骤降。
+
+## Solve
+
+- **主干特征提取层**（针对：`可见光图像分辨率受限`）
+  - 【Baseline】ResNet-50 + FPN，mIoU 61.2
+  - 【Ours · 替换】双流 ConvNeXt-B，mIoU 67.9
+    - 在 0.1 lux 下保留 7.4% 的纹理响应
+
+## Result
+
+- **公开数据集对比**（验证：`主干特征提取层`）
+  - 【Baseline】61.2
+  - 【Ours · 新增】67.9
+```
+
+- **Ours / Baseline** at the top switches between the full picture and the paper's original skeleton. In Ours mode, **Show the original method** toggles the Baseline leaves.
+- **− / +** on a lane folds it into a capsule; every causal arrow in or out of that lane disappears with it.
+- **− / +** on a topic folds its subtree; the badge shows how many topics are hidden.
+- Rest the mouse on a topic, or click it, to trace the whole Problem → Solve → Result chain; everything else dims. `Esc` clears it.
+- After ``（针对：``, ``（解决：`` or ``（验证：``, the completion list offers every **bold** anchor in the file. Accepting one writes `` `anchor`） `` for you.
+- A file without all three lanes opens as the ordinary mind map, unchanged.
 
 ## Editing
 
@@ -138,9 +176,9 @@ Right-click a topic, an image, a selection or the background for more commands.
 
 ### Spell check
 
-While you edit a topic or a note, misspelled English words get a wavy underline (the word you are typing is checked once you move on). Rest the mouse on an underlined word and a small popover lists the likely spellings; click one to replace the word. **Add to Dictionary**, the last entry of the popover, accepts the word from now on; those words are kept in the setting `thinkmark.spellCheck.userWords`.
+While you edit a topic or a note, misspelled English words get a wavy underline (the word you are typing is checked once you move on). Rest the mouse on an underlined word and a small popover lists the likely spellings; click one to replace the word. **Add to Dictionary**, the last entry of the popover, accepts the word from now on; those words are kept in the setting `marklane.spellCheck.userWords`.
 
-The dictionary is American English plus common software terms, and it is part of the extension: nothing you type leaves your machine. Code, links, file names, ACRONYMS, ProductNames, words with digits and text in other languages are not checked. Turn the feature off with `thinkmark.spellCheck.enabled`.
+The dictionary is American English plus common software terms, and it is part of the extension: nothing you type leaves your machine. Code, links, file names, ACRONYMS, ProductNames, words with digits and text in other languages are not checked. Turn the feature off with `marklane.spellCheck.enabled`.
 
 ### Drag and drop
 
@@ -160,10 +198,10 @@ Dropping onto the topic itself also makes it a subtopic. Next to the central top
 
 ### Images
 
-- **Image** in the toolbar picks a file. Files from outside the workspace are copied into an `assets` folder next to the Markdown file (setting `thinkmark.imageFolder`).
+- **Image** in the toolbar picks a file. Files from outside the workspace are copied into an `assets` folder next to the Markdown file (setting `marklane.imageFolder`).
 - Paste an image from the clipboard, or drop image files onto a topic (hold `Shift` while dropping from the file manager).
 - Click an image to select it: drag the handle to resize, press `Delete` to remove it from the topic, or right-click for more options. Double-click to open it.
-- Removing an image from a topic leaves the file in place. **Thinkmark: Clean Up Unused Images…** lists the images that no Markdown, HTML or text file in the workspace refers to, and moves the ones you select to the Trash.
+- Removing an image from a topic leaves the file in place. **Marklane: Clean Up Unused Images…** lists the images that no Markdown, HTML or text file in the workspace refers to, and moves the ones you select to the Trash.
 
 ### Notes
 
@@ -173,13 +211,13 @@ A topic with a note shows a note icon. Rest the mouse on it and the note opens a
 
 Click **Ask AI** at the right end of the toolbar (it asks about the selected topic), or right-click a topic and choose **Ask AI…** (the first item). Select several topics to ask about them together: the suggestion can change any of them, shown as one diff per topic, applied as one edit. A panel opens on the right; ask anything about the topic, or pick one of the quick questions. Under the input it shows who will answer and with which model (click it for the settings). Drag the panel's left edge to make it wider; the width is remembered. The conversation stays on its topic while you select other topics; above the input, **Ask about this** switches to the selected one (the same as **Ask AI…** on it). + (top right) clears every conversation and starts a new one, without a topic until you send the first question: it is about the topic selected then (the central topic when none is); » (top left, or `Esc`) hides the panel without ending anything: an answer being written goes on, a dot on the toolbar's Ask AI says so (or that an answer is waiting), and the button brings back the same conversation. The answer streams in, and it ends with one suggested change to the topic (new subtopics, a note or a code example, or a correction), shown as a diff. **Apply** writes it into the Markdown as one edit (`Cmd+Z` undoes it); **Dismiss** leaves the topic alone. A suggestion can only be applied while the topic is still as it was when you asked. The panel stays open while you work on the map, keeps a conversation per topic, and closes with `Esc`.
 
-The model sees the topic with everything under it, the topics above it and its siblings. Who answers (setting `thinkmark.ai.provider`, `auto` by default), in this order:
+The model sees the topic with everything under it, the topics above it and its siblings. Who answers (setting `marklane.ai.provider`, `auto` by default), in this order:
 
 1. **Claude Code**: the `claude` command on your Claude login. It runs without your Claude Code settings, memory, hooks, MCP servers or tools.
 2. **Codex**: the `codex` command (the VS Code Codex extension's copy first) on your ChatGPT login, with its shell and other local tools turned off.
-3. **The Anthropic API**: with a key you enter in the panel when neither of the above can answer. The key is kept in VS Code's secret storage; **Thinkmark: Forget the Anthropic API Key for Ask AI** removes it.
+3. **The Anthropic API**: with a key you enter in the panel when neither of the above can answer. The key is kept in VS Code's secret storage; **Marklane: Forget the Anthropic API Key for Ask AI** removes it.
 
-In `auto`, the next one is used when one is not installed, not signed in or out of usage. Models: `thinkmark.ai.claudeModel`, `thinkmark.ai.gptModel`, `thinkmark.ai.apiModel` (default `claude-opus-5-5`; on models that support it, a request declined on policy grounds is retried on a fallback model in the same call). Paths: `thinkmark.ai.claudePath`, `thinkmark.ai.codexPath`.
+In `auto`, the next one is used when one is not installed, not signed in or out of usage. Models: `marklane.ai.claudeModel`, `marklane.ai.gptModel`, `marklane.ai.apiModel` (default `claude-opus-5-5`; on models that support it, a request declined on policy grounds is retried on a fallback model in the same call). Paths: `marklane.ai.claudePath`, `marklane.ai.codexPath`.
 
 ### Code blocks
 
@@ -212,17 +250,17 @@ When a topic's note is only fenced code (```` ``` ```` or `~~~`), the code is dr
 
 | Setting | Default | Description |
 | --- | --- | --- |
-| `thinkmark.imageFolder` | `assets` | Folder, relative to the Markdown file, for pasted, dropped and inserted images |
-| `thinkmark.defaultLayout` | `map` | Structure when the file does not set one |
-| `thinkmark.defaultTheme` | `auto` | Theme when the file does not set one |
-| `thinkmark.defaultLineStyle` | `curve` | Branch line style when the file does not set one |
-| `thinkmark.headingLevels` | `2` | Map levels written as headings for new topics without siblings |
-| `thinkmark.topicMaxWidth.centralTopic` | `26` | Longest line of the central topic before it wraps, in characters (one Chinese character or about two Latin letters each) |
-| `thinkmark.topicMaxWidth.mainTopics` | `32` | Same for the main topics |
-| `thinkmark.topicMaxWidth.subtopics` | `44` | Same for all deeper topics |
-| `thinkmark.syncSelection` | `true` | Keep the selected topic and the cursor in a side-by-side Markdown editor in sync |
-| `thinkmark.spellCheck.enabled` | `true` | Underline misspelled English words while editing a topic or a note |
-| `thinkmark.spellCheck.userWords` | `[]` | Words the spell checker accepts in addition to its dictionary; a lower-case word also covers its capitalized form |
+| `marklane.imageFolder` | `assets` | Folder, relative to the Markdown file, for pasted, dropped and inserted images |
+| `marklane.defaultLayout` | `map` | Structure when the file does not set one |
+| `marklane.defaultTheme` | `auto` | Theme when the file does not set one |
+| `marklane.defaultLineStyle` | `curve` | Branch line style when the file does not set one |
+| `marklane.headingLevels` | `2` | Map levels written as headings for new topics without siblings |
+| `marklane.topicMaxWidth.centralTopic` | `26` | Longest line of the central topic before it wraps, in characters (one Chinese character or about two Latin letters each) |
+| `marklane.topicMaxWidth.mainTopics` | `32` | Same for the main topics |
+| `marklane.topicMaxWidth.subtopics` | `44` | Same for all deeper topics |
+| `marklane.syncSelection` | `true` | Keep the selected topic and the cursor in a side-by-side Markdown editor in sync |
+| `marklane.spellCheck.enabled` | `true` | Underline misspelled English words while editing a topic or a note |
+| `marklane.spellCheck.userWords` | `[]` | Words the spell checker accepts in addition to its dictionary; a lower-case word also covers its capitalized form |
 
 ## Development
 
@@ -233,7 +271,7 @@ npm run watch          # rebuild on change
 npm test               # unit tests (parser, serializer, text diff, spell check)
 npm run harness        # the webview in a browser with a mocked VS Code API: dev/harness.html
 npm run test:vscode    # smoke test in an isolated VS Code window (macOS)
-npm run package        # build thinkmark-<version>.vsix
+npm run package        # build marklane-<version>.vsix
 ```
 
 Press `F5` in VS Code to start an Extension Development Host.
@@ -241,6 +279,9 @@ Press `F5` in VS Code to start an Extension Development Host.
 Project layout:
 
 - `src/shared/markdown.ts` converts between Markdown and the topic tree.
+- `src/shared/swimlane.ts` reads a Problem / Solve / Result note as three lanes, roles and causal edges (no Markdown change).
+- `src/webview/logic.ts` draws the three-lane reader: lane trees, fold badges, cross-lane edges and spotlight.
+- `src/shared/reference.ts` and `src/completion.ts` power the anchor completion.
 - `src/mindmapEditor.ts` is the custom text editor that keeps the document and the webview in sync.
 - `src/webview/` contains the map: layout, branch drawing, themes and interaction.
 - `src/spell/` is the spell checker, which runs in the extension because VS Code turns off the browser's own in webviews; `src/webview/spell.ts` draws its marks.

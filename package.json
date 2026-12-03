@@ -1,18 +1,18 @@
 {
-  "name": "thinkmark",
-  "displayName": "Thinkmark — Markdown Mind Map",
-  "description": "Edit Markdown files as XMind-style mind maps. The Markdown file stays the source of truth: changes in the map are written back to the text, and changes to the text show up in the map.",
-  "version": "0.4.0",
-  "publisher": "illusion77",
+  "name": "marklane",
+  "displayName": "Marklane — Markdown Mind Map & Logic Lanes",
+  "description": "Read a Markdown note as an XMind-style mind map, or as a three-lane Problem → Solve → Result diagram: every 【Baseline】/【Ours】 pair stands side by side and every natural-language reference becomes a causal arrow. The Markdown file stays the source of truth — edits in the diagram are written back to the text.",
+  "version": "0.5.0",
+  "publisher": "handaqaq-code",
   "license": "MIT",
   "repository": {
     "type": "git",
-    "url": "https://github.com/illusion77/thinkmark.git"
+    "url": "https://github.com/HandaQAQ-Code/marklane.git"
   },
   "bugs": {
-    "url": "https://github.com/illusion77/thinkmark/issues"
+    "url": "https://github.com/HandaQAQ-Code/marklane/issues"
   },
-  "homepage": "https://github.com/illusion77/thinkmark#readme",
+  "homepage": "https://github.com/HandaQAQ-Code/marklane#readme",
   "engines": {
     "vscode": "^1.80.0"
   },
@@ -25,7 +25,12 @@
     "mindmap",
     "markdown",
     "xmind",
-    "outline"
+    "outline",
+    "swimlane",
+    "paper reading",
+    "literature review",
+    "logic reader",
+    "causal graph"
   ],
   "icon": "media/icon.png",
   "galleryBanner": {
@@ -33,12 +38,14 @@
     "theme": "dark"
   },
   "main": "./dist/extension.js",
-  "activationEvents": [],
+  "activationEvents": [
+    "onLanguage:markdown"
+  ],
   "contributes": {
     "customEditors": [
       {
-        "viewType": "thinkmark.editor",
-        "displayName": "Mind Map (Thinkmark)",
+        "viewType": "marklane.editor",
+        "displayName": "Marklane — Mind Map / Logic",
         "selector": [
           {
             "filenamePattern": "*.md"
@@ -50,8 +57,8 @@
         "priority": "option"
       },
       {
-        "viewType": "thinkmark.editor.default",
-        "displayName": "Mind Map (Thinkmark)",
+        "viewType": "marklane.editor.default",
+        "displayName": "Marklane — Mind Map / Logic",
         "selector": [
           {
             "filenamePattern": "*.mm.md"
@@ -65,82 +72,82 @@
     ],
     "commands": [
       {
-        "command": "thinkmark.openAsMindMap",
+        "command": "marklane.openAsMindMap",
         "title": "Open as Mind Map",
-        "category": "Thinkmark",
+        "category": "Marklane",
         "icon": "$(type-hierarchy)"
       },
       {
-        "command": "thinkmark.openToSide",
+        "command": "marklane.openToSide",
         "title": "Open Mind Map to the Side",
-        "category": "Thinkmark",
+        "category": "Marklane",
         "icon": "$(type-hierarchy)"
       },
       {
-        "command": "thinkmark.openSource",
+        "command": "marklane.openSource",
         "title": "Open Markdown Source to the Side",
-        "category": "Thinkmark",
+        "category": "Marklane",
         "icon": "$(go-to-file)"
       },
       {
-        "command": "thinkmark.cleanupImages",
+        "command": "marklane.cleanupImages",
         "title": "Clean Up Unused Images…",
-        "category": "Thinkmark",
+        "category": "Marklane",
         "icon": "$(trash)"
       },
       {
-        "command": "thinkmark.newMindMap",
+        "command": "marklane.newMindMap",
         "title": "New Mind Map…",
-        "category": "Thinkmark"
+        "category": "Marklane"
       },
       {
-        "command": "thinkmark.forgetApiKey",
+        "command": "marklane.forgetApiKey",
         "title": "Forget the Anthropic API Key for Ask AI",
-        "category": "Thinkmark"
+        "category": "Marklane"
       }
     ],
     "menus": {
       "editor/title": [
         {
-          "command": "thinkmark.openToSide",
+          "command": "marklane.openToSide",
           "when": "editorLangId == markdown && !activeCustomEditorId",
           "group": "navigation"
         },
         {
-          "command": "thinkmark.openSource",
-          "when": "activeCustomEditorId == thinkmark.editor || activeCustomEditorId == thinkmark.editor.default",
+          "command": "marklane.openSource",
+          "when": "activeCustomEditorId == marklane.editor || activeCustomEditorId == marklane.editor.default",
           "group": "navigation"
         }
       ],
       "explorer/context": [
         {
-          "command": "thinkmark.openAsMindMap",
+          "command": "marklane.openAsMindMap",
           "when": "resourceExtname == .md || resourceExtname == .markdown",
           "group": "navigation@20"
         }
       ],
       "editor/title/context": [
         {
-          "command": "thinkmark.openAsMindMap",
+          "command": "marklane.openAsMindMap",
           "when": "resourceExtname == .md || resourceExtname == .markdown"
         }
       ],
       "commandPalette": [
         {
-          "command": "thinkmark.openSource",
-          "when": "activeCustomEditorId == thinkmark.editor || activeCustomEditorId == thinkmark.editor.default"
+          "command": "marklane.openSource",
+          "when": "activeCustomEditorId == marklane.editor || activeCustomEditorId == marklane.editor.default"
         }
       ]
     },
     "configuration": {
-      "title": "Thinkmark",
+      "title": "Marklane",
       "properties": {
-        "thinkmark.imageFolder": {
+        "marklane.imageFolder": {
           "type": "string",
           "default": "assets",
           "description": "Folder (relative to the Markdown file) where pasted, dropped or picked images are saved."
         },
-        "thinkmark.defaultLayout": {
+        "marklane.defaultLayout": {
           "type": "string",
           "enum": [
             "map",
@@ -157,7 +164,7 @@
           "default": "map",
           "description": "Structure used when the file does not set one in its front matter."
         },
-        "thinkmark.defaultTheme": {
+        "marklane.defaultTheme": {
           "type": "string",
           "enum": [
             "auto",
@@ -170,7 +177,7 @@
           "default": "auto",
           "description": "Theme used when the file does not set one. \"auto\" follows VS Code's light/dark theme."
         },
-        "thinkmark.defaultLineStyle": {
+        "marklane.defaultLineStyle": {
           "type": "string",
           "enum": [
             "curve",
@@ -180,45 +187,45 @@
           "default": "curve",
           "description": "Branch line style used when the file does not set one."
         },
-        "thinkmark.headingLevels": {
+        "marklane.headingLevels": {
           "type": "number",
           "default": 2,
           "minimum": 1,
           "maximum": 6,
           "description": "New topics without siblings become headings for the first N levels of the map (the central topic is level 1) and list items below that."
         },
-        "thinkmark.topicMaxWidth.centralTopic": {
+        "marklane.topicMaxWidth.centralTopic": {
           "type": "number",
           "default": 26,
           "minimum": 6,
           "maximum": 200,
           "markdownDescription": "Longest line of the central topic before its text wraps, in characters (one Chinese character, or about two Latin letters, per unit)."
         },
-        "thinkmark.topicMaxWidth.mainTopics": {
+        "marklane.topicMaxWidth.mainTopics": {
           "type": "number",
           "default": 32,
           "minimum": 6,
           "maximum": 200,
           "markdownDescription": "Longest line of the main topics (the first level around the central topic) before their text wraps, in characters (one Chinese character, or about two Latin letters, per unit)."
         },
-        "thinkmark.topicMaxWidth.subtopics": {
+        "marklane.topicMaxWidth.subtopics": {
           "type": "number",
           "default": 44,
           "minimum": 6,
           "maximum": 200,
           "markdownDescription": "Longest line of all deeper topics before their text wraps, in characters (one Chinese character, or about two Latin letters, per unit)."
         },
-        "thinkmark.syncSelection": {
+        "marklane.syncSelection": {
           "type": "boolean",
           "default": true,
           "description": "Keep the selected topic and the cursor in a Markdown editor shown side by side in sync."
         },
-        "thinkmark.spellCheck.enabled": {
+        "marklane.spellCheck.enabled": {
           "type": "boolean",
           "default": true,
           "description": "Underline misspelled English words while editing a topic or a note. Rest the mouse on an underlined word for suggestions."
         },
-        "thinkmark.spellCheck.userWords": {
+        "marklane.spellCheck.userWords": {
           "type": "array",
           "items": {
             "type": "string"
@@ -226,9 +233,14 @@
           "default": [],
           "markdownDescription": "Words the spell checker accepts in addition to its dictionary. **Add to Dictionary** in the map adds words here. A lower-case word also covers its capitalized form."
         },
-        "thinkmark.ai.provider": {
+        "marklane.ai.provider": {
           "type": "string",
-          "enum": ["auto", "claude", "codex", "anthropic"],
+          "enum": [
+            "auto",
+            "claude",
+            "codex",
+            "anthropic"
+          ],
           "enumDescriptions": [
             "Claude Code if it is installed and signed in, then Codex, then the Anthropic API with your key.",
             "Only Claude Code (the claude command, on your Claude login).",
@@ -238,27 +250,27 @@
           "default": "auto",
           "markdownDescription": "Who answers **Ask AI**. In `auto`, the next one is tried when one is not installed, not signed in or out of usage."
         },
-        "thinkmark.ai.claudeModel": {
+        "marklane.ai.claudeModel": {
           "type": "string",
           "default": "",
           "markdownDescription": "Model for Claude Code, passed as `--model` (e.g. `sonnet`, `opus`). Empty: Claude Code's default."
         },
-        "thinkmark.ai.gptModel": {
+        "marklane.ai.gptModel": {
           "type": "string",
           "default": "",
           "markdownDescription": "Model for Codex, passed as `-m`. Empty: Codex's default."
         },
-        "thinkmark.ai.apiModel": {
+        "marklane.ai.apiModel": {
           "type": "string",
           "default": "claude-opus-5-5",
           "markdownDescription": "Model for the Anthropic API."
         },
-        "thinkmark.ai.claudePath": {
+        "marklane.ai.claudePath": {
           "type": "string",
           "default": "",
           "markdownDescription": "Path of the Claude Code command (`claude`). Empty: found in the usual install places and on the PATH."
         },
-        "thinkmark.ai.codexPath": {
+        "marklane.ai.codexPath": {
           "type": "string",
           "default": "",
           "markdownDescription": "Path of the Codex command (`codex`). Empty: the VS Code Codex extension's copy, the Codex app's, or the one on the PATH."
@@ -271,8 +283,8 @@
     "watch": "node esbuild.mjs --watch",
     "typecheck": "tsc --noEmit -p .",
     "test": "node esbuild.mjs --test && node --test out/test/*.test.js",
-    "package": "node esbuild.mjs --production && vsce package --no-dependencies",
-    "install-local": "npm run package && code --install-extension thinkmark-$npm_package_version.vsix --force",
+    "package": "node esbuild.mjs --production && vsce package --no-dependencies --allow-missing-repository",
+    "install-local": "npm run package && code --install-extension marklane-$npm_package_version.vsix --force",
     "test:vscode": "sh test/vscode/run.sh",
     "harness": "node esbuild.mjs && echo \"open http://127.0.0.1:8765/dev/harness.html\" && python3 -m http.server 8765 --bind 127.0.0.1"
   },

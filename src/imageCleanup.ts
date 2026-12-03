@@ -12,10 +12,10 @@ const MAX_TEXT_BYTES = 5 * 1024 * 1024;
 
 const zh = /^zh/i.test(vscode.env.language);
 const L = (en: string, cn: string) => (zh ? cn : en);
-const status = (text: string) => vscode.window.setStatusBarMessage(`Thinkmark: ${text}`, 6000);
+const status = (text: string) => vscode.window.setStatusBarMessage(`Marklane: ${text}`, 6000);
 
 /**
- * "Thinkmark: Clean Up Unused Images…": lists images in image folders (`thinkmark.imageFolder`)
+ * "Marklane: Clean Up Unused Images…": lists images in image folders (`marklane.imageFolder`)
  * that no Markdown / HTML / text file mentions, and moves the ones you keep checked to the Trash.
  * Nothing is ever deleted automatically.
  */
@@ -24,7 +24,7 @@ export class ImageCleanup {
 
   /** Images in image folders that no Markdown / HTML / text file mentions. */
   async findUnusedImages(docUri?: vscode.Uri): Promise<vscode.Uri[]> {
-    const folderName = vscode.workspace.getConfiguration('thinkmark', docUri).get('imageFolder', 'assets').replace(/\\/g, '/').replace(/^\.?\/+|\/+$/g, '');
+    const folderName = vscode.workspace.getConfiguration('marklane', docUri).get('imageFolder', 'assets').replace(/\\/g, '/').replace(/^\.?\/+|\/+$/g, '');
     const images = new Map<string, vscode.Uri>();
     for (const f of await vscode.workspace.findFiles(`**/${folderName}/**/${IMAGE_GLOB}`, EXCLUDE_GLOB, 20000)) images.set(f.fsPath, f);
     // the document's own folder may be outside the workspace

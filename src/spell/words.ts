@@ -37,7 +37,7 @@ grafana prometheus elasticsearch opensearch kibana logstash rabbitmq hadoop flin
 bigquery dynamodb cassandra clickhouse etcd istio aws gcp cloudflare vercel netlify heroku firebase
 supabase openai anthropic claude chatgpt gemini langchain pytorch tensorflow numpy jupyter matplotlib
 vue nextjs jquery redux ios xcode vscode intellij neovim emacs tmux zsh powershell homebrew firefox
-figma jira trello xmind thinkmark wikipedia youtube wechat alipay tiktok linkedin instagram whatsapp
+figma jira trello xmind marklane wikipedia youtube wechat alipay tiktok linkedin instagram whatsapp
 reddit spotify netflix uber airbnb paypal shopify salesforce nvidia amd qualcomm samsung huawei xiaomi
 alibaba tencent baidu bytedance microsoft facebook tesla webassembly webgl webrtc opentelemetry protobuf
 avro lucene solr datadog pagerduty kubectl minikube dockerfile makefile cmake gradle conda virtualenv

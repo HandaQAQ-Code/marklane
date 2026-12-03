@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.5.0
+
+- **Three-lane logic reader.** A file with one H1 and three H2s meaning Problem / Solve / Result now opens as three macro lanes instead of a mind map: the H1 is the **This Paper** entry card at the left, each lane is a left-to-right tree, and anything else falls back to the ordinary mind map. The four cards form one sequence: This Paper feeds Problem, then one arrow per gutter carries the eye to Solve and to Result, so the lanes are steps rather than three children of the root.
+- **Zero new syntax.** The first `**bold**` phrase of an item is its anchor; `【Baseline】` / `【Ours】` / `【Ours · 替换】` become the two comparison leaves, Baseline above Ours; `（针对：`anchor`）` / `（解决：…）` / `（验证：…）` / `（对应：…）` / `（->…）` become dashed causal arrows, with the parentheses hidden on the map. Fuzzy matching finds an anchor from a shorter phrase.
+- **Ours / Baseline** view switch, **Show the original method** toggle, per-lane collapse (its causal arrows go with it), and per-topic fold badges that show the number of hidden topics.
+- **Spotlight:** rest the mouse on any topic, down to a third-level leaf, or click it to trace the whole Problem → Solve → Result chain; unrelated topics and arrows fade to 15%.
+- **Completion:** after `（针对：`, `（解决：`, `（验证：` or `（对应：`, a completion lists every bold anchor in the document and inserts it with its closing parenthesis.
+- The logic view pans, zooms and fits like the map; light and dark themes, English and Simplified Chinese.
+
 ## 0.4.0
 
 - Ask AI: right-click a topic → **Ask AI…** (the first item) opens a panel where you ask about the topic. The answer streams in and ends with one suggested change to the topic, shown as a diff: **Apply** writes it as one undoable edit, **Dismiss** skips it. Conversations are kept per topic while the editor is open.
@@ -7,7 +16,7 @@
 - **Ask AI** at the right end of the toolbar opens the panel for the selected topic, or brings back the conversation you hid. In the panel, » (top left, or `Esc`) hides it: the conversation is kept and an answer goes on, with a dot on the toolbar button; + (top right) clears every conversation and starts a new one, which is about the topic selected when you send the first question. Selecting another topic offers **Ask about this** above the input. The panel shows who will answer next and with which model, and can be widened by dragging its left edge (remembered).
 - Notes are yellow stickies: resting the mouse on a note icon shows the note rendered (code highlighted, no Markdown marks) right under the icon; clicking the icon edits it in place.
 - Only a note that is only code is drawn on the map; a note that mixes text and code stays a note, so its code no longer appears apart from the words about it.
-- Who answers: Claude Code on your Claude login, then Codex on your ChatGPT login, then the Anthropic API with a key you enter (kept in VS Code's secret storage). Setting `thinkmark.ai.provider` picks one; the CLIs run without your local settings, memory, hooks, MCP servers or tools.
+- Who answers: Claude Code on your Claude login, then Codex on your ChatGPT login, then the Anthropic API with a key you enter (kept in VS Code's secret storage). Setting `marklane.ai.provider` picks one; the CLIs run without your local settings, memory, hooks, MCP servers or tools.
 
 ## 0.3.0
 
@@ -21,10 +30,10 @@
 
 ## 0.2.0
 
-- Spell check for English while you edit a topic or a note: misspelled words get a wavy underline, and resting the mouse on one offers replacements and **Add to Dictionary**. The dictionary is part of the extension, so it works offline. Settings: `thinkmark.spellCheck.enabled`, `thinkmark.spellCheck.userWords`.
+- Spell check for English while you edit a topic or a note: misspelled words get a wavy underline, and resting the mouse on one offers replacements and **Add to Dictionary**. The dictionary is part of the extension, so it works offline. Settings: `marklane.spellCheck.enabled`, `marklane.spellCheck.userWords`.
 - Drag a topic's outer edge to set the width its text wraps at; double-click the edge to go back to the default.
 - `Cmd+B` / `Cmd+I` / `Cmd+U` for bold, italic and underline: on the selected text while editing, or on the whole text of the selected topics.
-- Topics grow wider before their text wraps, and the wrap widths are settings (`thinkmark.topicMaxWidth.*`).
+- Topics grow wider before their text wraps, and the wrap widths are settings (`marklane.topicMaxWidth.*`).
 - **Expand All** and **Collapse All** in the toolbar; narrow editors get an icon-only toolbar.
 - Fixed: undo, redo and select-all now work inside the text being edited, and a topic's text can be cleared.
 - Fixed: **Edit Note** and **Add Link** chosen from the right-click menu now put the cursor in the note or link field.

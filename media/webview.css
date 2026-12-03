@@ -172,7 +172,7 @@ button {
 /* Wrap widths are in em so they hold a steady number of characters per line (by default 26 / 32 / 44 CJK,
    roughly twice that in Latin text) whatever the font size. Leaves get the most room because long
    sentences usually live there; the center and main topics stay tighter to keep the map compact.
-   The thinkmark.topicMaxWidth.* settings override them through --w-d0 / --w-d1 / --w-dn. */
+   The marklane.topicMaxWidth.* settings override them through --w-d0 / --w-d1 / --w-dn. */
 .d0 .t-text {
   max-width: var(--w-d0, 26em);
   text-align: center;
@@ -2159,4 +2159,597 @@ button {
 #app.dragging,
 #app.dragging * {
   cursor: grabbing !important;
+}
+
+/* ------------------------------------------------------------------ logic reader
+   Three-lane reading view drawn over the mind map when the Markdown has the
+   Problem / Solve / Result shape. It owns its DOM, pan / zoom and spotlight. */
+
+#logic {
+  position: absolute;
+  inset: 0;
+  z-index: 60;
+  display: none;
+  flex-direction: column;
+  background: var(--bg);
+  color: var(--sub-fg);
+}
+
+#logic.on {
+  display: flex;
+}
+
+#logic,
+#logic * {
+  box-sizing: border-box;
+}
+
+#app.logic-mode #viewport,
+#app.logic-mode #toolbar,
+#app.logic-mode #zoombar,
+#app.logic-mode #statusbar,
+#app.logic-mode #format,
+#app.logic-mode #ai,
+#app.logic-mode #note,
+#app.logic-mode #menu,
+#app.logic-mode #spelltip,
+#app.logic-mode #drop-label,
+#app.logic-mode #marquee,
+#app.logic-mode #linkbox {
+  display: none !important;
+}
+
+.lg-top {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  height: 50px;
+  padding: 0 16px;
+  border-bottom: 1px solid var(--ui-border);
+  background: var(--ui-bg);
+}
+
+.lg-seg {
+  display: inline-flex;
+  padding: 3px;
+  border-radius: 9px;
+  background: var(--ui-hover);
+}
+
+.lg-seg button {
+  height: 28px;
+  padding: 0 13px;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--ui-muted);
+  font-size: 12.5px;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.lg-seg button:hover {
+  color: var(--ui-fg);
+}
+
+.lg-seg button.on {
+  background: var(--lg-card);
+  color: var(--ui-fg);
+  font-weight: 500;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.1);
+}
+
+.lg-check {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  color: var(--ui-muted);
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.lg-check input {
+  margin: 0;
+  accent-color: var(--sel);
+}
+
+.lg-check input:disabled + span {
+  opacity: 0.45;
+}
+
+.lg-count {
+  font-size: 11.5px;
+  color: var(--ui-muted);
+  white-space: nowrap;
+}
+
+.lg-flex {
+  flex: 1;
+}
+
+.lg-tools {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.lg-tools button {
+  min-width: 28px;
+  height: 28px;
+  padding: 0 9px;
+  border: 1px solid var(--ui-border);
+  border-radius: 7px;
+  background: var(--lg-card);
+  color: var(--ui-fg);
+  font-size: 13px;
+  cursor: pointer;
+}
+
+.lg-tools button:hover {
+  border-color: var(--ui-border-secondary, rgba(0, 0, 0, 0.25));
+  background: var(--ui-hover);
+}
+
+.lg-stage {
+  position: relative;
+  flex: 1;
+  overflow: hidden;
+  cursor: grab;
+}
+
+.lg-stage.panning {
+  cursor: grabbing;
+}
+
+.lg-world {
+  position: absolute;
+  left: 0;
+  top: 0;
+  transform-origin: 0 0;
+}
+
+.lg-lanes {
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+}
+
+.lg-lane {
+  position: absolute;
+  top: 0;
+  border: 1px solid var(--ui-border);
+  border-radius: 18px;
+  background: var(--ui-bg);
+  overflow: hidden;
+  transition: opacity 0.18s ease;
+}
+
+.lg-lane.lane-problem {
+  --lane: var(--lg-problem);
+  --lane-soft: var(--lg-problem-soft);
+}
+
+.lg-lane.lane-solve {
+  --lane: var(--lg-solve);
+  --lane-soft: var(--lg-solve-soft);
+}
+
+.lg-lane.lane-result {
+  --lane: var(--lg-result);
+  --lane-soft: var(--lg-result-soft);
+}
+
+.lg-lane.dim {
+  opacity: 0.5;
+}
+
+.lg-lane-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  height: 62px;
+  padding: 0 16px;
+  border-bottom: 1px dashed var(--ui-border);
+  background: var(--lane-soft);
+}
+
+.lg-lane-no {
+  font-family: var(--mono);
+  font-size: 10.5px;
+  letter-spacing: 0.06em;
+  color: var(--lane);
+  opacity: 0.7;
+}
+
+.lg-lane-title {
+  display: flex;
+  flex-direction: column;
+  line-height: 1.2;
+  min-width: 0;
+}
+
+.lg-lane-title b {
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--lane);
+  letter-spacing: 0.01em;
+}
+
+.lg-lane-title i {
+  font-style: normal;
+  font-size: 11px;
+  color: var(--ui-muted);
+  margin-top: 2px;
+}
+
+.lg-lane-tag {
+  padding: 2px 8px;
+  border: 1px solid currentColor;
+  border-radius: 999px;
+  color: var(--lane);
+  font-size: 10px;
+  line-height: 1.5;
+  opacity: 0.75;
+  white-space: nowrap;
+}
+
+.lg-lane-count {
+  margin-left: auto;
+  font-size: 11px;
+  color: var(--ui-muted);
+}
+
+.lg-lane-btn {
+  flex: 0 0 auto;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border: 1px solid var(--ui-border);
+  border-radius: 50%;
+  background: var(--lg-card);
+  color: var(--ui-muted);
+  font-size: 13px;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.lg-lane-btn:hover {
+  border-color: var(--lane);
+  color: var(--lane);
+}
+
+.lg-lane.collapsed {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+  padding: 12px 0;
+  background: var(--lane-soft);
+}
+
+.lg-lane.collapsed .lg-cap-no {
+  font-family: var(--mono);
+  font-size: 10px;
+  color: var(--lane);
+  opacity: 0.7;
+}
+
+.lg-lane.collapsed .lg-cap-name {
+  writing-mode: vertical-rl;
+  font-size: 13px;
+  font-weight: 500;
+  letter-spacing: 0.14em;
+  color: var(--lane);
+}
+
+.lg-lane.collapsed .lg-cap-count {
+  margin-top: auto;
+  font-size: 11px;
+  color: var(--ui-muted);
+}
+
+.lg-nodes {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  pointer-events: none;
+}
+
+.lg-node {
+  position: absolute;
+  left: 0;
+  top: 0;
+  padding: 9px 12px 10px;
+  border: 1px solid var(--ui-border);
+  border-radius: 11px;
+  background: var(--lg-card);
+  color: var(--ui-fg);
+  pointer-events: auto;
+  cursor: pointer;
+  animation: lgFade 0.16s ease-out;
+  transition: opacity 0.18s ease, border-color 0.12s ease, box-shadow 0.12s ease;
+}
+
+@keyframes lgFade {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+.lg-node.lane-problem {
+  --lane: var(--lg-problem);
+  --lane-soft: var(--lg-problem-soft);
+}
+
+.lg-node.lane-solve {
+  --lane: var(--lg-solve);
+  --lane-soft: var(--lg-solve-soft);
+}
+
+.lg-node.lane-result {
+  --lane: var(--lg-result);
+  --lane-soft: var(--lg-result-soft);
+}
+
+.lg-node.depth-0 {
+  font-weight: 500;
+  box-shadow: inset 3px 0 0 var(--lane);
+}
+
+.lg-node.role-module {
+  border-color: var(--lane);
+  background: var(--lg-card);
+}
+
+.lg-node.role-baseline {
+  border-style: dashed;
+  border-color: var(--ui-border);
+  background: transparent;
+}
+
+.lg-node.role-baseline .lg-text {
+  opacity: 0.82;
+}
+
+.lg-node.role-ours {
+  border: 1.5px solid var(--lane);
+  background: var(--lane-soft);
+}
+
+.lg-node:hover {
+  border-color: var(--lg-accent);
+}
+
+.lg-node.lit {
+  border-color: var(--lg-accent);
+  box-shadow: 0 0 0 2px var(--lg-accent-soft);
+}
+
+.lg-node.dim {
+  opacity: 0.15;
+}
+
+.lg-chip {
+  display: inline-block;
+  margin-bottom: 5px;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: var(--ui-hover);
+  color: var(--ui-muted);
+  font-size: 9.5px;
+  font-weight: 500;
+  letter-spacing: 0.04em;
+  line-height: 1.6;
+  white-space: nowrap;
+}
+
+.lg-node.role-ours .lg-chip {
+  background: var(--lane);
+  color: var(--lg-card);
+}
+
+.lg-text {
+  font-size: 13px;
+  line-height: 1.55;
+  word-break: break-word;
+  user-select: text;
+  -webkit-user-select: text;
+}
+
+.lg-node.depth-2 .lg-text,
+.lg-node.depth-3 .lg-text {
+  font-size: 12.5px;
+}
+
+.lg-node.depth-3 {
+  color: var(--lg-muted);
+}
+
+.lg-text b {
+  font-weight: 600;
+}
+
+.lg-text code {
+  padding: 1px 4px;
+  border-radius: 4px;
+  background: var(--code-bg);
+  font-family: var(--mono);
+  font-size: 0.92em;
+}
+
+.lg-text a {
+  color: var(--lg-accent);
+  text-decoration: none;
+}
+
+.lg-fold {
+  position: absolute;
+  right: -11px;
+  top: 50%;
+  z-index: 3;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  border: 1px solid var(--ui-border);
+  border-radius: 50%;
+  background: var(--lg-card);
+  color: var(--ui-muted);
+  font-size: 10.5px;
+  line-height: 1;
+  transform: translateY(-50%);
+  cursor: pointer;
+}
+
+.lg-fold:hover {
+  border-color: var(--lg-accent);
+  color: var(--lg-accent);
+}
+
+.lg-fold.collapsed {
+  border-color: transparent;
+  background: var(--lg-accent);
+  color: #fff;
+}
+
+.lg-edges {
+  position: absolute;
+  left: 0;
+  top: 0;
+  z-index: 1;
+  overflow: visible;
+  pointer-events: none;
+}
+
+.lg-edge {
+  fill: none;
+  stroke: var(--lg-edge);
+  stroke-width: 1.5;
+  stroke-dasharray: 6 4;
+  stroke-linecap: round;
+  opacity: 0.68;
+  transition: opacity 0.18s ease, stroke 0.18s ease, stroke-width 0.18s ease;
+}
+
+.lg-edge.lit {
+  stroke: var(--lg-accent);
+  stroke-width: 2.2;
+  stroke-dasharray: 7 4;
+  opacity: 1;
+}
+
+.lg-edge.dim {
+  opacity: 0.1;
+}
+
+@media (max-width: 920px) {
+  .lg-count {
+    display: none;
+  }
+  .lg-check span {
+    display: none;
+  }
+}
+
+/* Branches inside a lane: the Markmap-style forks from a topic to its children. */
+.lg-branch {
+  stroke: var(--lg-edge);
+  stroke-width: 1.5;
+  stroke-linecap: round;
+  opacity: 0.55;
+  transition: opacity 0.18s ease, stroke 0.18s ease, stroke-width 0.18s ease;
+}
+
+.lg-branch.lane-problem {
+  stroke: var(--lg-problem);
+}
+
+.lg-branch.lane-solve {
+  stroke: var(--lg-solve);
+}
+
+.lg-branch.lane-result {
+  stroke: var(--lg-result);
+}
+
+.lg-branch.lit {
+  stroke: var(--lg-accent);
+  stroke-width: 1.8;
+  opacity: 0.95;
+}
+
+.lg-branch.dim {
+  opacity: 0.07;
+}
+
+/* The H1 entry node at the far left. */
+.lg-root {
+  position: absolute;
+  left: 0;
+  top: 0;
+  padding: 11px 14px 13px;
+  border: 1px solid var(--ui-border);
+  border-radius: 14px;
+  background: var(--ui-bg);
+  box-shadow: inset 3px 0 0 var(--lg-accent), 0 1px 3px rgba(0, 0, 0, 0.06);
+  pointer-events: none;
+}
+
+.lg-root-label {
+  display: block;
+  margin-bottom: 4px;
+  color: var(--ui-muted);
+  font-family: var(--mono);
+  font-size: 9.5px;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+}
+
+.lg-root-title {
+  color: var(--ui-fg);
+  font-size: 15px;
+  font-weight: 600;
+  line-height: 1.35;
+  word-break: break-word;
+}
+
+/* Chain hops: This Paper → Problem → Solve → Result, one arrow per gutter. */
+.lg-chain {
+  fill: none;
+  stroke: var(--lg-edge);
+  stroke-width: 1.8;
+  stroke-linecap: round;
+  opacity: 0.7;
+  transition: opacity 0.18s ease;
+}
+
+.lg-chain.lane-problem {
+  stroke: var(--lg-problem);
+}
+
+.lg-chain.lane-solve {
+  stroke: var(--lg-solve);
+}
+
+.lg-chain.lane-result {
+  stroke: var(--lg-result);
+}
+
+#logic.spot .lg-chain {
+  opacity: 0.32;
+}
+
+.lg-pct {
+  min-width: 38px;
+  color: var(--ui-muted);
+  font-size: 11.5px;
+  font-variant-numeric: tabular-nums;
+  text-align: center;
 }

@@ -1,0 +1,816 @@
+/**
+ * The three-lane logic reader: a self-contained view drawn over the mind map when the Markdown has
+ * the Problem / Solve / Result shape. It owns its DOM, pan / zoom and state; main.ts only tells it
+ * which document and theme to show, and forwards keys.
+ */
+import type { LogicDoc, LogicEdge, LogicNode, LaneKind } from '../shared/swimlane';
+import type { Theme } from './themes';
+import { escapeHtml, renderInline } from './inline';
+import { t } from './i18n';
+
+export interface LogicHost {
+  /** Put the Markdown cursor on a source line. */
+  reveal(line: number): void;
+  /** Open the Markdown source beside the reader. */
+  openSource(): void;
+}
+
+type Mode = 'ours' | 'baseline';
+
+interface LayoutNode {
+  n: LogicNode;
+  el: HTMLElement;
+  w: number;
+  h: number;
+  x: number;
+  y: number;
+  /** Extent of this subtree along the stacking axis. */
+  sub: number;
+  /** Inner extent of the children block. */
+  inner: number;
+  absX: number;
+  absY: number;
+  children: LayoutNode[];
+}
+
+const LANE_ORDER: LaneKind[] = ['problem', 'solve', 'result'];
+const LANE_NAME: Record<LaneKind, string> = { problem: 'Problem', solve: 'Solve', result: 'Result' };
+const LANE_NO: Record<LaneKind, string> = { problem: '01', solve: '02', result: '03' };
+const LANE_SUB: Record<LaneKind, string> = { problem: 'logicLaneProblem', solve: 'logicLaneSolve', result: 'logicLaneResult' };
+
+const HEADER_H = 62;
+const PAD_X = 24;
+const PAD_TOP = 22;
+const PAD_BOTTOM = 26;
+const MODULE_GAP = 26;
+const X_GAP = 40;
+const Y_GAP = 12;
+const MIN_LANE_W = 560;
+const COLLAPSED_W = 62;
+const LANE_GAP = 112;
+const ROOT_W = 190;
+const ROOT_GAP = 76;
+const NODE_W = [196, 206, 170];
+const MIN_SCALE = 0.08;
+const MAX_SCALE = 2.2;
+
+const widthFor = (depth: number) => NODE_W[Math.min(depth, 2)];
+
+export class LogicView {
+  private readonly top: HTMLElement;
+  private readonly stage: HTMLElement;
+  private readonly world: HTMLElement;
+  private readonly lanesEl: HTMLElement;
+  private readonly nodesEl: HTMLElement;
+  private readonly edgesEl: SVGSVGElement;
+  private readonly countEl: HTMLElement;
+  private readonly check: HTMLInputElement;
+
+  private doc: LogicDoc | null = null;
+  private th: Theme | null = null;
+  private mode: Mode = 'ours';
+  private showBaseline = true;
+  private collapsedLanes = new Set<LaneKind>();
+  private folded = new Set<string>();
+  private selected: string | null = null;
+  private hover: string | null = null;
+
+  private view = { x: 0, y: 0, s: 1 };
+  private worldW = 0;
+  private worldH = 0;
+  private docKey = '';
+  private shouldFit = true;
+
+  private parents = new Map<string, LogicNode>();
+  private edgesByNode = new Map<string, LogicEdge[]>();
+  private layoutNodes = new Map<string, LayoutNode>();
+  private laneEls = new Map<LaneKind, HTMLElement>();
+  private laneX = new Map<LaneKind, number>();
+  private laneW = new Map<LaneKind, number>();
+  private laneH = new Map<LaneKind, number>();
+  private laneColor: Record<LaneKind, string> = { problem: '#b45309', solve: '#1d4ed8', result: '#047857' };
+  private edgeEls = new Map<string, SVGPathElement>();
+  private branchEls = new Map<string, SVGPathElement>();
+  private rootEl: HTMLElement | null = null;
+  private rootH = 0;
+  private rootY = 0;
+  private panning: { sx: number; sy: number; vx: number; vy: number; moved: boolean } | null = null;
+
+  visible = false;
+
+  constructor(
+    private readonly el: HTMLElement,
+    private readonly host: LogicHost,
+  ) {
+    el.innerHTML = `
+<div class="lg-top">
+  <div class="lg-seg" role="group">
+    <button type="button" data-mode="ours">${escapeHtml(t('logicOurs'))}</button>
+    <button type="button" data-mode="baseline">${escapeHtml(t('logicBaseline'))}</button>
+  </div>
+  <label class="lg-check"><input type="checkbox" checked><span>${escapeHtml(t('logicShowBaseline'))}</span></label>
+  <span class="lg-count"></span>
+  <span class="lg-flex"></span>
+  <div class="lg-tools">
+    <button type="button" data-act="source">${escapeHtml(t('markdown'))}</button>
+    <button type="button" data-zoom="out" title="${escapeHtml(t('zoomOut'))}">−</button>
+    <span class="lg-pct" title="${escapeHtml(t('logicPanHint'))}">100%</span>
+    <button type="button" data-zoom="fit" title="${escapeHtml(t('fit'))}">${escapeHtml(t('logicFit'))}</button>
+    <button type="button" data-zoom="in" title="${escapeHtml(t('zoomIn'))}">+</button>
+  </div>
+</div>
+<div class="lg-stage">
+  <div class="lg-world">
+    <div class="lg-lanes"></div>
+    <svg class="lg-edges" xmlns="http://www.w3.org/2000/svg"></svg>
+    <div class="lg-nodes"></div>
+  </div>
+</div>`;
+    this.top = el.querySelector('.lg-top') as HTMLElement;
+    this.stage = el.querySelector('.lg-stage') as HTMLElement;
+    this.world = el.querySelector('.lg-world') as HTMLElement;
+    this.lanesEl = el.querySelector('.lg-lanes') as HTMLElement;
+    this.nodesEl = el.querySelector('.lg-nodes') as HTMLElement;
+    this.edgesEl = el.querySelector('.lg-edges') as SVGSVGElement;
+    this.countEl = el.querySelector('.lg-count') as HTMLElement;
+    this.check = el.querySelector('.lg-check input') as HTMLInputElement;
+    this.bind();
+  }
+
+  // ---------------------------------------------------------------- public API
+
+  show(doc: LogicDoc, th: Theme) {
+    const key = `${doc.title}|${doc.lanes.map(l => l.nodes.length).join(',')}|${doc.edges.length}`;
+    if (!this.visible || key !== this.docKey) this.shouldFit = true;
+    this.docKey = key;
+    this.doc = doc;
+    this.th = th;
+    this.visible = true;
+    this.el.classList.add('on');
+    this.applyThemeVars(th);
+    this.localize();
+    this.index();
+    if (this.selected && !doc.nodeById.has(this.selected)) this.selected = null;
+    this.layout();
+    this.refreshTop();
+    if (this.shouldFit) {
+      this.shouldFit = false;
+      this.fit();
+    }
+  }
+
+  hide() {
+    this.visible = false;
+    this.el.classList.remove('on');
+  }
+
+  /** Cursor moved in the Markdown source: light the nearest topic, without pinning it. */
+  revealLine(line: number) {
+    if (!this.doc) return;
+    let best: LogicNode | undefined;
+    for (const n of this.doc.nodeById.values()) {
+      if (n.line === undefined || n.line > line) continue;
+      if (!best || n.line > (best.line ?? -1)) best = n;
+    }
+    if (!best) return;
+    this.spotlight(best.id);
+  }
+
+  /** Esc / zoom keys while the logic view is showing. Returns true when handled. */
+  key(e: KeyboardEvent, mod: boolean): boolean {
+    if (!this.visible) return false;
+    const k = e.key;
+    if (k === 'Escape') {
+      this.selected = null;
+      this.spotlight(this.hover);
+      return true;
+    }
+    if (mod && (k === '=' || k === '+')) {
+      this.zoomAtCenter(1.2);
+      return true;
+    }
+    if (mod && k === '-') {
+      this.zoomAtCenter(1 / 1.2);
+      return true;
+    }
+    if ((mod && k === '0' && !e.shiftKey) || (e.shiftKey && e.code === 'Digit1')) {
+      this.fit();
+      return true;
+    }
+    return false;
+  }
+
+  // ---------------------------------------------------------------- state
+
+  /** The top bar is built before `init` sets the language; refresh its words on every show. */
+  private localize() {
+    const set = (sel: string, key: string) => {
+      const el = this.top.querySelector<HTMLElement>(sel);
+      if (el) el.textContent = t(key);
+    };
+    set('[data-mode="ours"]', 'logicOurs');
+    set('[data-mode="baseline"]', 'logicBaseline');
+    set('.lg-check span', 'logicShowBaseline');
+    set('[data-zoom="fit"]', 'logicFit');
+    set('[data-act="source"]', 'markdown');
+    const fit = this.top.querySelector<HTMLElement>('[data-zoom="fit"]');
+    if (fit) fit.title = t('fit');
+    const out = this.top.querySelector<HTMLElement>('[data-zoom="out"]');
+    if (out) out.title = t('zoomOut');
+    const zin = this.top.querySelector<HTMLElement>('[data-zoom="in"]');
+    if (zin) zin.title = t('zoomIn');
+    const pct = this.top.querySelector<HTMLElement>('.lg-pct');
+    if (pct) pct.title = t('logicPanHint');
+  }
+
+  private index() {
+    this.parents.clear();
+    this.edgesByNode.clear();
+    if (!this.doc) return;
+    const walk = (n: LogicNode) => {
+      for (const c of n.children) {
+        this.parents.set(c.id, n);
+        walk(c);
+      }
+    };
+    for (const lane of this.doc.lanes) for (const n of lane.nodes) walk(n);
+    for (const e of this.doc.edges) {
+      for (const id of [e.from, e.to]) {
+        let list = this.edgesByNode.get(id);
+        if (!list) this.edgesByNode.set(id, (list = []));
+        list.push(e);
+      }
+    }
+  }
+
+  /** Children to draw: mode filters and the Baseline-above-Ours order. Fold is applied by the caller. */
+  private childrenOf(n: LogicNode): LogicNode[] {
+    let kids = n.children;
+    if (this.mode === 'baseline') kids = kids.filter(c => c.role !== 'ours');
+    else if (!this.showBaseline) kids = kids.filter(c => c.role !== 'baseline');
+    const rank = (c: LogicNode) => (c.role === 'baseline' ? 0 : c.role === 'ours' ? 1 : 2);
+    return kids
+      .map((c, i) => ({ c, i, r: rank(c) }))
+      .sort((a, b) => a.r - b.r || a.i - b.i)
+      .map(x => x.c);
+  }
+
+  private countVisible(n: LogicNode): number {
+    let count = 0;
+    const walk = (x: LogicNode) => {
+      for (const c of this.childrenOf(x)) {
+        count++;
+        walk(c);
+      }
+    };
+    walk(n);
+    return count;
+  }
+
+  private refreshTop() {
+    this.top.querySelectorAll<HTMLElement>('[data-mode]').forEach(b => b.classList.toggle('on', b.dataset.mode === this.mode));
+    this.check.checked = this.mode === 'ours' && this.showBaseline;
+    this.check.disabled = this.mode === 'baseline';
+    if (!this.doc) return;
+    const edges = this.edgeEls.size;
+    this.countEl.textContent = `${t('logicNodes').replace('{0}', String(this.layoutNodes.size))} · ${t('logicLinks').replace('{0}', String(edges))}`;
+  }
+
+  private applyThemeVars(th: Theme) {
+    const s = this.el.style;
+    const dark = th.dark;
+    s.setProperty('--lg-edge', dark ? '#8a93a3' : '#94a3b8');
+    s.setProperty('--lg-accent', dark ? '#7fb2ff' : '#2563eb');
+    s.setProperty('--lg-accent-soft', dark ? 'rgba(127,178,255,.28)' : 'rgba(37,99,235,.18)');
+    s.setProperty('--lg-problem', dark ? '#fbbf24' : '#b45309');
+    s.setProperty('--lg-problem-soft', dark ? 'rgba(251,191,36,.10)' : '#fffbeb');
+    s.setProperty('--lg-solve', dark ? '#93c5fd' : '#1d4ed8');
+    s.setProperty('--lg-solve-soft', dark ? 'rgba(147,197,253,.10)' : '#eff6ff');
+    s.setProperty('--lg-result', dark ? '#6ee7b7' : '#047857');
+    s.setProperty('--lg-result-soft', dark ? 'rgba(110,231,183,.10)' : '#ecfdf5');
+    s.setProperty('--lg-card', dark ? '#262a33' : '#ffffff');
+    s.setProperty('--lg-muted', dark ? '#a6adbb' : '#5b6472');
+    // The chain arrows are drawn in the colour of the lane they lead into, so
+    // the SVG markers need the resolved value rather than the CSS variable.
+    this.laneColor = {
+      problem: dark ? '#fbbf24' : '#b45309',
+      solve: dark ? '#93c5fd' : '#1d4ed8',
+      result: dark ? '#6ee7b7' : '#047857',
+    };
+  }
+
+  // ---------------------------------------------------------------- layout
+
+  private layout() {
+    const doc = this.doc;
+    if (!doc) return;
+    this.layoutNodes.clear();
+    this.edgeEls.clear();
+    this.branchEls.clear();
+    this.laneEls.clear();
+    this.laneX.clear();
+    this.laneW.clear();
+    this.laneH.clear();
+    this.nodesEl.innerHTML = '';
+    this.lanesEl.innerHTML = '';
+    this.rootEl = null;
+
+    const widths = new Map<LaneKind, number>();
+    for (const lane of doc.lanes) widths.set(lane.kind, this.collapsedLanes.has(lane.kind) ? COLLAPSED_W : this.laneWidth(lane));
+
+    let x = ROOT_W + ROOT_GAP;
+    for (const lane of doc.lanes) {
+      const w = widths.get(lane.kind)!;
+      this.laneX.set(lane.kind, x);
+      this.laneW.set(lane.kind, w);
+      x += w + LANE_GAP;
+    }
+    this.worldW = Math.max(1, x - LANE_GAP);
+
+    let maxH = 0;
+    for (const lane of doc.lanes) {
+      const w = widths.get(lane.kind)!;
+      const laneEl = this.buildLane(lane.kind, w, this.collapsedLanes.has(lane.kind));
+      const bodyH = this.collapsedLanes.has(lane.kind) ? 0 : this.layoutLane(lane);
+      const h = this.collapsedLanes.has(lane.kind) ? 220 : HEADER_H + bodyH + PAD_BOTTOM;
+      laneEl.style.height = `${h}px`;
+      this.laneH.set(lane.kind, h);
+      maxH = Math.max(maxH, h);
+    }
+    this.worldH = Math.max(1, maxH);
+    this.buildRoot(doc.title);
+    // The root sits on the header band so the four cards read as one left-to-right
+    // sequence; a centred card would make the first hop a long lone curve.
+    this.rootY = Math.max(0, (HEADER_H - this.rootH) / 2);
+    this.rootEl!.style.transform = `translate(0px,${Math.round(this.rootY)}px)`;
+    this.world.style.width = `${this.worldW}px`;
+    this.world.style.height = `${this.worldH}px`;
+    this.edgesEl.setAttribute('width', String(this.worldW));
+    this.edgesEl.setAttribute('height', String(this.worldH));
+    this.edgesEl.setAttribute('viewBox', `0 0 ${this.worldW} ${this.worldH}`);
+    this.drawEdges();
+    this.applySpotlight(this.selected ?? this.hover);
+    this.applyView();
+    this.refreshTop();
+  }
+
+  /** The H1 as the leftmost entry node ("This Paper"), feeding the three lanes. */
+  private buildRoot(title: string) {
+    const el = document.createElement('div');
+    el.className = 'lg-root';
+    el.style.width = `${ROOT_W}px`;
+    el.innerHTML = `<span class="lg-root-label">This Paper</span><div class="lg-root-title">${renderInline(title)}</div>`;
+    this.nodesEl.appendChild(el);
+    this.rootEl = el;
+    this.rootH = el.offsetHeight;
+  }
+
+  /** Where a chain hop meets a lane: the header midline, or the capsule midline. */
+  private laneEdgeY(kind: LaneKind): number {
+    return this.collapsedLanes.has(kind) ? (this.laneH.get(kind) ?? 220) / 2 : HEADER_H / 2;
+  }
+
+  /** How wide a lane must be for its deepest branch. */
+  private laneWidth(lane: LogicDoc['lanes'][number]): number {
+    const extent = (n: LogicNode): number => {
+      const kids = this.folded.has(n.id) ? [] : this.childrenOf(n);
+      if (!kids.length) return widthFor(n.depth);
+      return widthFor(n.depth) + X_GAP + Math.max(...kids.map(extent));
+    };
+    const deepest = lane.nodes.length ? Math.max(...lane.nodes.map(extent)) : MIN_LANE_W - PAD_X * 2;
+    return Math.max(MIN_LANE_W, deepest + PAD_X * 2);
+  }
+
+  private buildLane(kind: LaneKind, w: number, collapsed: boolean): HTMLElement {
+    const laneEl = document.createElement('div');
+    laneEl.className = `lg-lane lane-${kind}${collapsed ? ' collapsed' : ''}`;
+    laneEl.dataset.lane = kind;
+    laneEl.style.left = `${this.laneX.get(kind)}px`;
+    laneEl.style.width = `${w}px`;
+    const tag = kind === 'solve' ? `<span class="lg-lane-tag">${escapeHtml(t('logicMainCreative'))}</span>` : '';
+    laneEl.innerHTML = collapsed
+      ? `<button type="button" class="lg-lane-btn" data-lane-btn="${kind}" title="${escapeHtml(t('expand'))}">+</button>
+         <span class="lg-cap-no">${LANE_NO[kind]}</span>
+         <span class="lg-cap-name">${LANE_NAME[kind]}</span>
+         <span class="lg-cap-count">${this.countVisibleLane(kind)}</span>`
+      : `<div class="lg-lane-head">
+           <span class="lg-lane-no">${LANE_NO[kind]}</span>
+           <span class="lg-lane-title"><b>${LANE_NAME[kind]}</b><i>${escapeHtml(t(LANE_SUB[kind]))}</i></span>
+           ${tag}
+           <span class="lg-lane-count">${this.countVisibleLane(kind)}</span>
+           <button type="button" class="lg-lane-btn" data-lane-btn="${kind}" title="${escapeHtml(t('collapse'))}">−</button>
+         </div>`;
+    this.lanesEl.appendChild(laneEl);
+    this.laneEls.set(kind, laneEl);
+    return laneEl;
+  }
+
+  private countVisibleLane(kind: LaneKind): number {
+    const lane = this.doc?.lanes.find(l => l.kind === kind);
+    if (!lane) return 0;
+    let count = 0;
+    const walk = (n: LogicNode) => {
+      count++;
+      for (const c of this.childrenOf(n)) walk(c);
+    };
+    for (const n of lane.nodes) walk(n);
+    return count;
+  }
+
+  /** Position the lane's trees; returns the height used inside it. */
+  private layoutLane(lane: LogicDoc['lanes'][number]): number {
+    const roots: LayoutNode[] = [];
+    for (const n of lane.nodes) {
+      const hidden =
+        (this.mode === 'baseline' && n.role === 'ours') || (this.mode === 'ours' && !this.showBaseline && n.role === 'baseline');
+      if (!hidden) roots.push(this.buildNode(n));
+    }
+    for (const r of roots) this.measure(r);
+    let y = PAD_TOP;
+    const laneX = this.laneX.get(lane.kind)! + PAD_X;
+    for (const r of roots) {
+      this.place(r, laneX, HEADER_H + y);
+      y += r.sub + MODULE_GAP;
+    }
+    for (const r of roots) this.paint(r);
+    return y;
+  }
+
+  private buildNode(n: LogicNode, depth = 0): LayoutNode {
+    const el = document.createElement('div');
+    const kidsAll = this.childrenOf(n);
+    const folded = this.folded.has(n.id);
+    const kids = folded ? [] : kidsAll;
+    el.className = `lg-node role-${n.role} lane-${n.lane} depth-${Math.min(depth, 3)}${folded ? ' folded' : ''}`;
+    el.dataset.id = n.id;
+    el.style.width = `${widthFor(depth)}px`;
+    const chip = n.role === 'baseline' ? 'Baseline' : n.role === 'ours' ? `Ours${n.variant ? ` · ${n.variant}` : ''}` : '';
+    const badge = kidsAll.length
+      ? `<button type="button" class="lg-fold${folded ? ' collapsed' : ''}" data-fold="${n.id}" title="${escapeHtml(
+          folded ? t('expand') : t('collapse'),
+        )}">${folded ? String(this.countVisible(n)) : '−'}</button>`
+      : '';
+    el.innerHTML = `${chip ? `<span class="lg-chip">${escapeHtml(chip)}</span>` : ''}<div class="lg-text">${renderInline(n.text) || '&nbsp;'}</div>${badge}`;
+    this.nodesEl.appendChild(el);
+    const ln: LayoutNode = { n, el, w: el.offsetWidth, h: el.offsetHeight, x: 0, y: 0, sub: 0, inner: 0, absX: 0, absY: 0, children: [] };
+    ln.children = kids.map(c => this.buildNode(c, depth + 1));
+    this.layoutNodes.set(n.id, ln);
+    return ln;
+  }
+
+  private measure(ln: LayoutNode): number {
+    ln.sub = ln.h;
+    if (!ln.children.length) {
+      ln.inner = 0;
+      return ln.sub;
+    }
+    ln.inner = ln.children.reduce((a, c) => a + this.measure(c), 0) + Y_GAP * (ln.children.length - 1);
+    ln.sub = Math.max(ln.h, ln.inner);
+    return ln.sub;
+  }
+
+  private place(ln: LayoutNode, x: number, top: number) {
+    ln.x = x;
+    ln.y = top + (ln.sub - ln.h) / 2;
+    ln.absX = x;
+    ln.absY = ln.y;
+    if (!ln.children.length) return;
+    const cx = x + ln.w + X_GAP;
+    let cy = top + (ln.sub - ln.inner) / 2;
+    for (const c of ln.children) {
+      this.place(c, cx, cy);
+      cy += c.sub + Y_GAP;
+    }
+  }
+
+  private paint(ln: LayoutNode) {
+    ln.el.style.transform = `translate(${Math.round(ln.absX)}px,${Math.round(ln.absY)}px)`;
+    for (const c of ln.children) this.paint(c);
+  }
+
+  // ---------------------------------------------------------------- edges
+
+  private drawEdges() {
+    const doc = this.doc;
+    if (!doc) return;
+    const dark = !!this.th?.dark;
+    const normal = dark ? '#5f6b7d' : '#94a3b8';
+    const lit = dark ? '#7fb2ff' : '#2563eb';
+    const marker = (id: string, stroke: string, w: number) =>
+      `<marker id="${id}" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="${w}" markerHeight="${w}" orient="auto-start-reverse">` +
+      `<path d="M2 1L8 5L2 9" fill="none" stroke="${stroke}" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></marker>`;
+    const defs =
+      `<defs>` +
+      marker('lg-arrow', normal, 6) +
+      marker('lg-arrow-lit', lit, 6) +
+      marker('lg-chain-problem', this.laneColor.problem, 8.5) +
+      marker('lg-chain-solve', this.laneColor.solve, 8.5) +
+      marker('lg-chain-result', this.laneColor.result, 8.5) +
+      `</defs>`;
+    const parts: string[] = [];
+    // The lanes are a progression, not siblings: This Paper → Problem → Solve →
+    // Result. Every hop is its own arrow inside the gutter, so the reading order
+    // survives a collapsed lane and no lane is drawn as a child of the root.
+    const hops: { x1: number; y1: number; x2: number; y2: number; kind: LaneKind }[] = [];
+    const lanes = doc.lanes;
+    if (this.rootEl && lanes.length) {
+      hops.push({
+        x1: ROOT_W,
+        y1: this.rootY + this.rootH / 2,
+        x2: this.laneX.get(lanes[0].kind)!,
+        y2: this.laneEdgeY(lanes[0].kind),
+        kind: lanes[0].kind,
+      });
+    }
+    for (let i = 1; i < lanes.length; i++) {
+      const prev = lanes[i - 1];
+      const cur = lanes[i];
+      hops.push({
+        x1: this.laneX.get(prev.kind)! + (this.laneW.get(prev.kind) ?? 0),
+        y1: this.laneEdgeY(prev.kind),
+        x2: this.laneX.get(cur.kind)!,
+        y2: this.laneEdgeY(cur.kind),
+        kind: cur.kind,
+      });
+    }
+    for (const h of hops) {
+      const x1 = h.x1 + 3;
+      const x2 = h.x2 - 3;
+      const bend = Math.max(16, (x2 - x1) * 0.52);
+      const d = `M${x1.toFixed(1)},${h.y1.toFixed(1)} C${(x1 + bend).toFixed(1)},${h.y1.toFixed(1)} ${(x2 - bend).toFixed(1)},${h.y2.toFixed(1)} ${x2.toFixed(1)},${h.y2.toFixed(1)}`;
+      parts.push(`<path class="lg-chain lane-${h.kind}" d="${d}" marker-end="url(#lg-chain-${h.kind})"/>`);
+    }
+    // Branches inside a lane: smooth left-to-right forks, one per parent → child.
+    for (const ln of this.layoutNodes.values()) {
+      for (const c of ln.children) {
+        const x1 = ln.absX + ln.w;
+        const y1 = ln.absY + ln.h / 2;
+        const x2 = c.absX;
+        const y2 = c.absY + c.h / 2;
+        const bend = Math.max(22, Math.min(96, (x2 - x1) * 0.52));
+        const d = `M${x1.toFixed(1)},${y1.toFixed(1)} C${(x1 + bend).toFixed(1)},${y1.toFixed(1)} ${(x2 - bend).toFixed(1)},${y2.toFixed(1)} ${x2.toFixed(1)},${y2.toFixed(1)}`;
+        parts.push(`<path class="lg-branch lane-${c.n.lane}" data-branch="${c.n.id}" d="${d}" fill="none"/>`);
+      }
+    }
+    for (const e of doc.edges) {
+      if (this.collapsedLanes.has(e.fromLane) || this.collapsedLanes.has(e.toLane)) continue;
+      const a = this.layoutNodes.get(e.from);
+      const b = this.layoutNodes.get(e.to);
+      if (!a || !b) continue;
+      const x1 = a.absX + a.w;
+      const y1 = a.absY + a.h / 2;
+      const x2 = b.absX;
+      const y2 = b.absY + b.h / 2;
+      const bend = Math.max(44, Math.min(190, Math.abs(x2 - x1) * 0.42));
+      const c1 = x1 + bend;
+      const c2 = x2 - bend;
+      const d = `M${x1.toFixed(1)},${y1.toFixed(1)} C${c1.toFixed(1)},${y1.toFixed(1)} ${c2.toFixed(1)},${y2.toFixed(1)} ${x2.toFixed(1)},${y2.toFixed(1)}`;
+      parts.push(
+        `<path class="lg-edge" data-edge="${e.id}" d="${d}" marker-end="url(#lg-arrow)">` +
+          `<title>${escapeHtml(`${e.trigger} · ${e.anchor}`)}</title></path>`,
+      );
+    }
+    this.edgesEl.innerHTML = defs + parts.join('');
+    for (const el of this.edgesEl.querySelectorAll<SVGPathElement>('.lg-edge')) {
+      if (el.dataset.edge) this.edgeEls.set(el.dataset.edge, el);
+    }
+    for (const el of this.edgesEl.querySelectorAll<SVGPathElement>('.lg-branch')) {
+      if (el.dataset.branch) this.branchEls.set(el.dataset.branch, el);
+    }
+  }
+
+  // ---------------------------------------------------------------- spotlight
+
+  private spotlight(id: string | null) {
+    this.applySpotlight(id);
+  }
+
+  private applySpotlight(id: string | null) {
+    const active = !!id && this.layoutNodes.has(id);
+    const litNodes = new Set<string>();
+    const litEdges = new Set<string>();
+    if (active) {
+      const queue: string[] = [id!];
+      litNodes.add(id!);
+      const addAncestors = (nid: string) => {
+        let p = this.parents.get(nid);
+        while (p) {
+          if (!litNodes.has(p.id)) {
+            litNodes.add(p.id);
+            queue.push(p.id);
+          }
+          p = this.parents.get(p.id);
+        }
+      };
+      addAncestors(id!);
+      while (queue.length) {
+        const cur = queue.shift()!;
+        for (const e of this.edgesByNode.get(cur) ?? []) {
+          if (!this.layoutNodes.has(e.from) || !this.layoutNodes.has(e.to)) continue;
+          litEdges.add(e.id);
+          const other = e.from === cur ? e.to : e.from;
+          if (litNodes.has(other)) continue;
+          litNodes.add(other);
+          addAncestors(other);
+          queue.push(other);
+        }
+      }
+      for (const e of this.doc?.edges ?? []) if (litNodes.has(e.from) && litNodes.has(e.to)) litEdges.add(e.id);
+    }
+    for (const [nid, ln] of this.layoutNodes) {
+      ln.el.classList.toggle('lit', active && litNodes.has(nid));
+      ln.el.classList.toggle('dim', active && !litNodes.has(nid));
+    }
+    for (const [eid, el] of this.edgeEls) {
+      const on = active && litEdges.has(eid);
+      el.classList.toggle('lit', on);
+      el.classList.toggle('dim', active && !on);
+      el.setAttribute('marker-end', on ? 'url(#lg-arrow-lit)' : 'url(#lg-arrow)');
+    }
+    for (const [cid, el] of this.branchEls) {
+      const p = this.parents.get(cid);
+      const on = active && litNodes.has(cid) && !!p && litNodes.has(p.id);
+      el.classList.toggle('lit', on);
+      el.classList.toggle('dim', active && !on);
+    }
+    for (const [kind, laneEl] of this.laneEls) {
+      const laneNode = this.doc?.lanes.find(l => l.kind === kind);
+      const inLane = !!laneNode && this.laneHasLit(laneNode.nodes, litNodes);
+      laneEl.classList.toggle('dim', active && !inLane);
+    }
+    this.el.classList.toggle('spot', active);
+  }
+
+  private laneHasLit(nodes: LogicNode[], lit: Set<string>): boolean {
+    for (const n of nodes) {
+      if (lit.has(n.id)) return true;
+      if (this.laneHasLit(n.children, lit)) return true;
+    }
+    return false;
+  }
+
+  // ---------------------------------------------------------------- view / events
+
+  private applyView() {
+    this.world.style.transform = `translate(${this.view.x}px,${this.view.y}px) scale(${this.view.s})`;
+    const pct = this.top.querySelector<HTMLElement>('.lg-pct');
+    if (pct) pct.textContent = `${Math.round(this.view.s * 100)}%`;
+  }
+
+  private zoomAt(cx: number, cy: number, s: number) {
+    s = Math.min(MAX_SCALE, Math.max(MIN_SCALE, s));
+    const r = this.stage.getBoundingClientRect();
+    const px = cx - r.left;
+    const py = cy - r.top;
+    const k = s / this.view.s;
+    this.view.x = px - (px - this.view.x) * k;
+    this.view.y = py - (py - this.view.y) * k;
+    this.view.s = s;
+    this.applyView();
+  }
+
+  private zoomAtCenter(f: number) {
+    const r = this.stage.getBoundingClientRect();
+    this.zoomAt(r.left + r.width / 2, r.top + r.height / 2, this.view.s * f);
+  }
+
+  private fit() {
+    if (!this.worldW || !this.worldH) return;
+    const r = this.stage.getBoundingClientRect();
+    if (!r.width || !r.height) return;
+    const pad = 44;
+    const s = Math.min((r.width - pad * 2) / this.worldW, (r.height - pad * 2) / this.worldH, 1);
+    this.view.s = Math.min(MAX_SCALE, Math.max(MIN_SCALE, s));
+    this.view.x = (r.width - this.worldW * this.view.s) / 2;
+    this.view.y = (r.height - this.worldH * this.view.s) / 2;
+    this.applyView();
+  }
+
+  private bind() {
+    this.top.addEventListener('click', e => {
+      const src = (e.target as HTMLElement).closest<HTMLElement>('[data-act="source"]');
+      if (src) {
+        this.host.openSource();
+        return;
+      }
+      const b = (e.target as HTMLElement).closest<HTMLElement>('[data-mode]');
+      if (b) {
+        this.mode = b.dataset.mode as Mode;
+        this.selected = null;
+        this.hover = null;
+        this.refreshTop();
+        this.layout();
+        this.fit();
+        return;
+      }
+      const z = (e.target as HTMLElement).closest<HTMLElement>('[data-zoom]');
+      if (!z) return;
+      if (z.dataset.zoom === 'in') this.zoomAtCenter(1.2);
+      else if (z.dataset.zoom === 'out') this.zoomAtCenter(1 / 1.2);
+      else this.fit();
+    });
+    this.check.addEventListener('change', () => {
+      this.showBaseline = this.check.checked;
+      this.layout();
+      this.fit();
+    });
+
+    this.stage.addEventListener(
+      'wheel',
+      e => {
+        e.preventDefault();
+        const step = e.deltaMode === 1 ? 18 : e.deltaMode === 2 ? this.stage.clientHeight : 1;
+        if (e.ctrlKey || e.metaKey) {
+          this.zoomAt(e.clientX, e.clientY, this.view.s * (e.deltaY < 0 ? 1.08 : 1 / 1.08));
+        } else {
+          this.view.x -= e.deltaX * step;
+          this.view.y -= e.deltaY * step;
+          this.applyView();
+        }
+      },
+      { passive: false },
+    );
+
+    this.stage.addEventListener('mousedown', e => {
+      if (e.button !== 0 && e.button !== 1) return;
+      const t = e.target as HTMLElement;
+      if (t.closest('.lg-node') || t.closest('button')) return;
+      this.panning = { sx: e.clientX, sy: e.clientY, vx: this.view.x, vy: this.view.y, moved: false };
+      this.stage.classList.add('panning');
+      e.preventDefault();
+    });
+    window.addEventListener('mousemove', e => {
+      const g = this.panning;
+      if (!g) return;
+      const dx = e.clientX - g.sx;
+      const dy = e.clientY - g.sy;
+      if (Math.abs(dx) + Math.abs(dy) > 3) g.moved = true;
+      this.view.x = g.vx + dx;
+      this.view.y = g.vy + dy;
+      this.applyView();
+    });
+    window.addEventListener('mouseup', () => {
+      const g = this.panning;
+      if (!g) return;
+      this.panning = null;
+      this.stage.classList.remove('panning');
+      if (!g.moved) {
+        this.selected = null;
+        this.spotlight(this.hover);
+      }
+    });
+
+    this.nodesEl.addEventListener('click', e => {
+      const t = e.target as HTMLElement;
+      const fold = t.closest<HTMLElement>('[data-fold]');
+      if (fold) {
+        e.stopPropagation();
+        const id = fold.dataset.fold!;
+        if (this.folded.has(id)) this.folded.delete(id);
+        else this.folded.add(id);
+        this.layout();
+        return;
+      }
+      const nodeEl = t.closest<HTMLElement>('.lg-node');
+      if (!nodeEl) return;
+      const id = nodeEl.dataset.id!;
+      this.selected = this.selected === id ? null : id;
+      this.spotlight(this.selected);
+      if (this.selected) {
+        const line = this.doc?.nodeById.get(id)?.line;
+        if (line !== undefined) this.host.reveal(line);
+      }
+    });
+    this.nodesEl.addEventListener('mouseover', e => {
+      const nodeEl = (e.target as HTMLElement).closest<HTMLElement>('.lg-node');
+      if (!nodeEl) return;
+      const id = nodeEl.dataset.id!;
+      if (id === this.hover) return;
+      this.hover = id;
+      if (!this.selected) this.spotlight(id);
+    });
+    this.nodesEl.addEventListener('mouseout', e => {
+      const nodeEl = (e.target as HTMLElement).closest<HTMLElement>('.lg-node');
+      if (!nodeEl) return;
+      const to = (e.relatedTarget as HTMLElement | null)?.closest?.('.lg-node');
+      if (to) return;
+      this.hover = null;
+      if (!this.selected) this.spotlight(null);
+    });
+    this.nodesEl.addEventListener('mouseleave', () => {
+      this.hover = null;
+      if (!this.selected) this.spotlight(null);
+    });
+
+    this.lanesEl.addEventListener('click', e => {
+      const b = (e.target as HTMLElement).closest<HTMLElement>('[data-lane-btn]');
+      if (!b) return;
+      const kind = b.dataset.laneBtn as LaneKind;
+      if (this.collapsedLanes.has(kind)) this.collapsedLanes.delete(kind);
+      else this.collapsedLanes.add(kind);
+      this.selected = null;
+      this.layout();
+      this.fit();
+    });
+  }
+}

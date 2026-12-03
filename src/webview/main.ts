@@ -14,6 +14,8 @@ import { handleEditKey, recordChange, resetHistory, trackHistory, type TextField
 import { readableOn, resolveTheme, THEMES, withAlpha, type Theme } from './themes';
 import { appendBlock, blockAt, codeBlocks, indentLines, indentUnit, newlineIndent, noteProse, removeBlock, replaceBlock, tidyNote, usualLang, fenceTrigger } from '../shared/code';
 import { CODE_LANGS, highlightCode, languageLabel } from './highlight';
+import { parseSwimlane } from '../shared/swimlane';
+import { LogicView } from './logic';
 
 interface VsApi {
   postMessage(m: unknown): void;
@@ -122,7 +124,8 @@ app.innerHTML = `
 <div id="spelltip" class="card"></div>
 <div id="drop-label"></div>
 <div id="marquee"></div>
-<div id="linkbox" class="card"></div>`;
+<div id="linkbox" class="card"></div>
+<div id="logic"></div>`;
 trackHistory(app);
 initSpell(app, {
   post,
@@ -152,6 +155,23 @@ const tipEl = $<HTMLDivElement>('spelltip');
 const dropLabelEl = $<HTMLDivElement>('drop-label');
 const marqueeEl = $<HTMLDivElement>('marquee');
 const linkEl = $<HTMLDivElement>('linkbox');
+const logic = new LogicView($<HTMLDivElement>('logic'), {
+  reveal(line: number) {
+    if (S.pending) S.pendingReveal = line;
+    else post({ type: 'revealLine', line });
+  },
+  openSource() {
+    post({ type: 'openSource' });
+  },
+});
+// The map's own keys are bound to the hidden editor, which loses the focus while the logic view covers it.
+document.addEventListener('keydown', e => {
+  if (!logic.visible || e.isComposing) return;
+  if (logic.key(e, isMac ? e.metaKey : e.ctrlKey)) {
+    e.preventDefault();
+    e.stopPropagation();
+  }
+});
 
 const topicEls = new Map<string, HTMLElement>();
 const foldEls = new Map<string, HTMLElement>();
@@ -340,7 +360,7 @@ function refreshSelection() {
   updateStatus();
 }
 
-/** thinkmark.topicMaxWidth.* → the wrap widths in webview.css (which keeps its own defaults for missing values). */
+/** marklane.topicMaxWidth.* → the wrap widths in webview.css (which keeps its own defaults for missing values). */
 function applyTopicWidths() {
   const w = S.config.topicMaxWidth;
   const set = (name: string, v: number | undefined) => {
@@ -475,6 +495,10 @@ function saveState() {
 
 function selectByLine(line: number) {
   if (!S.doc) return;
+  if (logic.visible) {
+    logic.revealLine(line);
+    return;
+  }
   let best: MindNode | undefined;
   walk(root(), n => {
     if (n.line !== undefined && n.line <= line && (!best || n.line > best.line!)) best = n;
@@ -665,6 +689,15 @@ function render() {
   indexTree();
   const th = theme();
   applyTheme(th);
+  // A Problem / Solve / Result document opens as the three-lane logic reader; everything else stays a mind map.
+  const swim = parseSwimlane(doc, { fileName: S.fileName });
+  if (swim) {
+    app.classList.add('logic-mode');
+    logic.show(swim, th);
+    return;
+  }
+  app.classList.remove('logic-mode');
+  logic.hide();
   const { layout } = settings();
   const seen = new Set<string>();
   const boxes = new Map<string, Box>();
