@@ -184,3 +184,51 @@ test('Baseline / Ours tags are only special in Solve and Result', () => {
   assert.equal(p.role, 'plain');
   assert.ok(p.text.startsWith('【Baseline】'));
 });
+
+test('a numbered topic is an anchor too', () => {
+  const d = logic(`# Paper
+
+## Problem
+
+- 问题 P1：感知受限
+- 子问题 P1.2：夜间退化
+
+## Solve
+
+- 方案 S1（回应：\`问题 P1\`）
+  - 子方案 S1.1（针对：\`子问题 P1.2\`）
+
+## Result
+
+- 结果 R1（验证：\`方案 S1\`）
+`);
+  const byNum = (n: string) => [...d.nodeById.values()].find(x => x.numAnchor === n);
+  assert.equal(byNum('问题 P1')?.text, '问题 P1：感知受限');
+  assert.equal(byNum('子问题 P1.2')?.depth, 0);
+  assert.equal(byNum('子方案 S1.1')?.depth, 1);
+  const pairs = d.edges.map(
+    e => `${d.nodeById.get(e.from)!.numAnchor}->${d.nodeById.get(e.to)!.numAnchor}`,
+  );
+  assert.deepEqual(pairs.sort(), ['子问题 P1.2->子方案 S1.1', '方案 S1->结果 R1', '问题 P1->方案 S1']);
+});
+
+test('a reference can hit a numbered or a bold anchor with 回应', () => {
+  const d = logic(`# Paper
+
+## Problem
+
+- 问题 P1：**感知受限**：夜间退化
+- 问题 P2：**标注昂贵**
+
+## Solve
+
+- 方案 S1（回应：\`问题 P1\`、\`标注昂贵\`）
+
+## Result
+
+- 结果 R1（验证：\`方案 S1\`）
+`);
+  const src = [...d.nodeById.values()].find(n => n.numAnchor === '方案 S1')!;
+  const from = d.edges.filter(e => e.to === src.id).map(e => d.nodeById.get(e.from)!.numAnchor?.replace('问题 ', ''));
+  assert.deepEqual(from.sort(), ['P1', 'P2']);
+});

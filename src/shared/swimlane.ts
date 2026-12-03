@@ -30,6 +30,8 @@ export interface LogicNode {
   text: string;
   /** The first **bold** phrase, used as this node's logical id. */
   anchor?: string;
+  /** A leading number such as `问题 P1` / `子方案 S1.2`, which is also a logical id. */
+  numAnchor?: string;
   lane: LaneKind;
   role: LogicRole;
   /** For Ours: 替换 / 重构 / 新增 … (the part after ·). */
@@ -92,8 +94,10 @@ export function laneOf(title: string): LaneKind | undefined {
   return LANE_PATTERNS.find(p => p.re.test(t))?.kind;
 }
 
-const REF_RE = /[（(]\s*(针对|解决|验证|对应|->|→)\s*[：:]?\s*([^）)]*)[）)]/g;
+const REF_RE = /[（(]\s*(针对|解决|验证|对应|回应|->|→)\s*[：:]?\s*([^）)]*)[）)]/g;
 const BOLD_RE = /\*\*([^*\n]+)\*\*/;
+/** `问题 P1` / `子问题 P1.2` / `方案 S1` / `子结果 R1.1` at the very start of a topic. */
+const NUM_RE = /^((?:子)?(?:问题|方案|结果)\s*[A-Za-z]\d+(?:[.\-]\d+)*)/;
 const BASELINE_RE = /^【\s*Baseline\s*】\s*/i;
 const OURS_RE = /^【\s*Ours\s*(?:[·・:：-]\s*([^】]+?))?\s*】\s*/i;
 
@@ -105,7 +109,10 @@ function splitRefs(content: string): string[] {
 }
 
 /** Pull the role tag and the causal references out of a topic's text. */
-function readText(raw: string, allowRoles: boolean): { text: string; role: LogicRole; variant?: string; refs: LaneRef[]; anchor?: string } {
+function readText(
+  raw: string,
+  allowRoles: boolean,
+): { text: string; role: LogicRole; variant?: string; refs: LaneRef[]; anchor?: string; numAnchor?: string } {
   let s = raw.trim();
   let role: LogicRole = 'plain';
   let variant: string | undefined;
@@ -126,7 +133,8 @@ function readText(raw: string, allowRoles: boolean): { text: string; role: Logic
   });
   s = s.replace(/[ \t]{2,}/g, ' ').trim();
   const anchor = BOLD_RE.exec(s)?.[1].trim() || undefined;
-  return { text: s, role, variant, refs, anchor };
+  const numAnchor = NUM_RE.exec(s)?.[1].trim() || undefined;
+  return { text: s, role, variant, refs, anchor, numAnchor };
 }
 
 const norm = (s: string) => s.normalize('NFKC').toLowerCase().replace(/[\s\p{P}\p{S}]/gu, '');
@@ -161,24 +169,31 @@ function similarity(a: string, b: string): number {
 function resolve(anchor: string, all: LogicNode[]): LogicNode[] {
   const q = norm(anchor);
   if (!q) return [];
-  const withAnchor = all.filter(n => n.anchor);
-  const exact = withAnchor.filter(n => norm(n.anchor!) === q);
+  // Both ids count: the bold phrase and the numbered prefix a topic may start with.
+  const keys: { node: LogicNode; key: string }[] = [];
+  for (const n of all) {
+    if (n.anchor) keys.push({ node: n, key: norm(n.anchor) });
+    if (n.numAnchor) keys.push({ node: n, key: norm(n.numAnchor) });
+  }
+  const uniq = (nodes: LogicNode[]) => [...new Set(nodes)];
+  const exact = uniq(keys.filter(k => k.key === q).map(k => k.node));
   if (exact.length) return exact;
-  const contains = withAnchor.filter(n => {
-    const a = norm(n.anchor!);
-    return a.length >= 2 && q.length >= 2 && (a.includes(q) || q.includes(a));
-  });
+  const contains = uniq(
+    keys
+      .filter(k => k.key.length >= 2 && q.length >= 2 && (k.key.includes(q) || q.includes(k.key)))
+      .map(k => k.node),
+  );
   if (contains.length) return contains;
   let best = 0.62;
   let out: LogicNode[] = [];
-  for (const n of withAnchor) {
-    const score = similarity(q, norm(n.anchor!));
+  for (const k of keys) {
+    const score = similarity(q, k.key);
     if (score > best) {
       best = score;
-      out = [n];
-    } else if (score === best && score > 0.62) out.push(n);
+      out = [k.node];
+    } else if (score === best && score > 0.62) out.push(k.node);
   }
-  return out;
+  return uniq(out);
 }
 
 export interface ParseLogicOptions {
@@ -201,11 +216,12 @@ export function parseSwimlane(doc: MindDoc, opts: ParseLogicOptions = {}): Logic
 
   const all: LogicNode[] = [];
   const toLogic = (n: MindNode, lane: LaneKind, depth: number): LogicNode => {
-    const { text, role, variant, refs, anchor } = readText(n.text, lane !== 'problem');
+    const { text, role, variant, refs, anchor, numAnchor } = readText(n.text, lane !== 'problem');
     const node: LogicNode = {
       id: n.id,
       text,
       anchor,
+      numAnchor,
       lane,
       role,
       variant,

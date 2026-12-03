@@ -1,6 +1,6 @@
 /** Pure helpers behind the reference completion (kept free of `vscode` so they can be tested). */
 
-const TRIGGER = /[（(]\s*(针对|解决|验证|对应|->|→)\s*[：:]\s*`?([^`）)]*)$/;
+const TRIGGER = /[（(]\s*(针对|解决|验证|对应|回应|->|→)\s*[：:]\s*`?([^`）)]*)$/;
 const ANCHOR = /\*\*(?=\S)([^*\n]{1,60}?)(?<=\S)\*\*(?!\*)/g;
 
 export interface ReferenceContext {
@@ -27,6 +27,20 @@ export function anchorsOfText(text: string): string[] {
   const seen = new Set<string>();
   const out: string[] = [];
   for (const m of text.matchAll(ANCHOR)) {
+    const a = m[1].trim();
+    if (!a || seen.has(a)) continue;
+    seen.add(a);
+    out.push(a);
+  }
+  return out;
+}
+
+/** `问题 P1` / `子问题 P1.2` / `方案 S1` at the start of a heading or list item, in order. */
+export function numberedAnchorsOfText(text: string): string[] {
+  const re = /^[ \t]*(?:[-*+][ \t]+|\d+\.[ \t]+|#{1,6}[ \t]+)?((?:子)?(?:问题|方案|结果)\s*[A-Za-z]\d+(?:[.\-]\d+)*)/gm;
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const m of text.matchAll(re)) {
     const a = m[1].trim();
     if (!a || seen.has(a)) continue;
     seen.add(a);

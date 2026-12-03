@@ -112,9 +112,9 @@ A file with one H1 and three H2s whose titles mean **Problem**, **Solve** and **
 | --- | --- |
 | The H1 | the **This Paper** entry card at the far left, feeding the first lane |
 | `## Problem`, `## Solve`, `## Result` (Chinese titles such as `## 问题`, `## 方法`, `## 实验结果` work) | the three macro lanes, joined left to right by one arrow per gap |
-| A list item | a topic; its first **bold** phrase is its anchor |
+| A list item | a topic; its first **bold** phrase is its anchor, and so is a leading `问题 P1` / `方案 S1.2` / `结果 R1` |
 | `【Baseline】…` and `【Ours】…` / `【Ours · 替换】…` under a Solve or Result topic | the two comparison leaves, Baseline above Ours |
-| ``（针对：`anchor`）``, ``（验证：`anchor`）``, ``（解决：`anchor`）``, ``（对应：`anchor`）``, ``（->`anchor`）`` | a dashed causal arrow from the anchor's topic to this topic; the parentheses are hidden on the map |
+| ``（针对：`anchor`）``, ``（验证：`anchor`）``, ``（解决：`anchor`）``, ``（对应：`anchor`）``, ``（回应：`anchor`）``, ``（->`anchor`）`` | a dashed causal arrow from the anchor's topic to this topic; lane-to-lane links are drawn heavier than leaf-to-leaf ones, and the parentheses are hidden on the map |
 
 The full rules — and a prompt you can hand to an AI — are in [docs/FORMAT.md](docs/FORMAT.md).
 

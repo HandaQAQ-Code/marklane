@@ -53,7 +53,7 @@ const CARD_W_DEFAULT = 220;
 const CARD_W_MIN = 160;
 const CARD_W_MAX = 460;
 const CARD_W_KEY = 'marklane.logicCardW';
-const LANE_GAP = 112;
+const LANE_GAP = 76;
 /** The This Paper card has its own width; its grip sits on its right edge. */
 const ROOT_W_DEFAULT = 220;
 const ROOT_W_MIN = 150;
@@ -617,6 +617,21 @@ export class LogicView {
 
   // ---------------------------------------------------------------- edges
 
+  /** The layout node to draw for `id`: itself, or the nearest ancestor that is open. */
+  private visibleNode(id: string): LayoutNode | null {
+    const direct = this.layoutNodes.get(id);
+    if (direct) return direct;
+    let n = this.doc?.nodeById.get(id);
+    while (n) {
+      const p = this.parents.get(n.id);
+      if (!p) return null;
+      const box = this.layoutNodes.get(p.id);
+      if (box) return this.folded.has(p.id) ? box : null;
+      n = p;
+    }
+    return null;
+  }
+
   private drawEdges() {
     const doc = this.doc;
     if (!doc) return;
@@ -679,11 +694,23 @@ export class LogicView {
         parts.push(`<path class="lg-branch lane-${c.n.lane}" data-branch="${c.n.id}" d="${d}" fill="none"/>`);
       }
     }
+    // A folded topic takes its edges with it: each one re-attaches to the nearest
+    // visible ancestor, so the picture never shows a line to nowhere.
+    const groups = new Map<string, { a: LayoutNode; b: LayoutNode; edges: LogicEdge[] }>();
     for (const e of doc.edges) {
       if (this.collapsedLanes.has(e.fromLane) || this.collapsedLanes.has(e.toLane)) continue;
-      const a = this.layoutNodes.get(e.from);
-      const b = this.layoutNodes.get(e.to);
-      if (!a || !b) continue;
+      const a = this.visibleNode(e.from);
+      const b = this.visibleNode(e.to);
+      if (!a || !b || a === b) continue;
+      const key = `${a.n.id}->${b.n.id}`;
+      const g = groups.get(key);
+      if (g) g.edges.push(e);
+      else groups.set(key, { a, b, edges: [e] });
+    }
+    const drawn: string[][] = [];
+    for (const g of groups.values()) {
+      const { a, b } = g;
+      drawn.push(g.edges.map(e => e.id));
       const x1 = a.absX + a.w;
       const y1 = a.absY + a.h / 2;
       const x2 = b.absX;
@@ -692,15 +719,18 @@ export class LogicView {
       const c1 = x1 + bend;
       const c2 = x2 - bend;
       const d = `M${x1.toFixed(1)},${y1.toFixed(1)} C${c1.toFixed(1)},${y1.toFixed(1)} ${c2.toFixed(1)},${y2.toFixed(1)} ${x2.toFixed(1)},${y2.toFixed(1)}`;
+      const tier = a.n.depth === 0 && b.n.depth === 0 ? 'macro' : 'micro';
+      const tip = g.edges.map(e => `${e.trigger} · ${e.anchor}`).join('\n');
       parts.push(
-        `<path class="lg-edge" data-edge="${e.id}" d="${d}" marker-end="url(#lg-arrow)">` +
-          `<title>${escapeHtml(`${e.trigger} · ${e.anchor}`)}</title></path>`,
+        `<path class="lg-edge ${tier}" data-edge="${g.edges[0].id}" d="${d}" marker-end="url(#lg-arrow)">` +
+          `<title>${escapeHtml(tip)}</title></path>`,
       );
     }
     this.edgesEl.innerHTML = defs + parts.join('');
-    for (const el of this.edgesEl.querySelectorAll<SVGPathElement>('.lg-edge')) {
-      if (el.dataset.edge) this.edgeEls.set(el.dataset.edge, el);
-    }
+    const paths = [...this.edgesEl.querySelectorAll<SVGPathElement>('.lg-edge')];
+    paths.forEach((el, i) => {
+      for (const id of drawn[i] ?? []) this.edgeEls.set(id, el);
+    });
     for (const el of this.edgesEl.querySelectorAll<SVGPathElement>('.lg-branch')) {
       if (el.dataset.branch) this.branchEls.set(el.dataset.branch, el);
     }
@@ -758,7 +788,11 @@ export class LogicView {
           queue.push(other);
         }
       }
-      for (const e of this.doc?.edges ?? []) if (litNodes.has(e.from) && litNodes.has(e.to)) litEdges.add(e.id);
+      for (const e of this.doc?.edges ?? []) {
+        const from = this.visibleNode(e.from);
+        const to = this.visibleNode(e.to);
+        if (from && to && litNodes.has(from.n.id) && litNodes.has(to.n.id)) litEdges.add(e.id);
+      }
     }
     for (const [nid, ln] of this.layoutNodes) {
       ln.el.classList.toggle('lit', active && litNodes.has(nid));

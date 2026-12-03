@@ -11,6 +11,9 @@
 - **Spotlight:** rest the mouse on any topic, down to a third-level leaf, or click it to trace the whole Problem → Solve → Result chain; unrelated topics and arrows fade to 15%.
 - **Completion:** after `（针对：`, `（解决：`, `（验证：` or `（对应：`, a completion lists every bold anchor in the document and inserts it with its closing parenthesis.
 - The logic view pans, zooms and fits like the map; light and dark themes, English and Simplified Chinese.
+- **Anchors without bold.** A topic that starts with `问题 P1` / `子问题 P1.2` / `方案 S1` / `结果 R1` can be referenced by that number; `回应：` joins the trigger words. A topic may answer to both its bold phrase and its number.
+- **Edges carry hierarchy.** A lane-to-lane link is drawn at 2 px, a link between deeper topics at 1.3 px and 45% opacity, so the argument stays readable while the detail recedes.
+- **Folding never leaves a dangling line.** When a topic is folded, an edge that pointed at a hidden child re-attaches to the nearest visible parent and returns to the child when it is opened again.
 
 ## 0.4.0
 
