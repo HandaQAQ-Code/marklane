@@ -11,8 +11,28 @@ export interface AiAttempt {
   message: string;
 }
 
-export interface MindConfig {
-  defaultLayout: Layout;
+/**
+ * A note pinned to a stretch of text inside a logic card.
+ *
+ * The Markdown is never touched: a note is kept beside the document, keyed by
+ * the card's own text (and its rank among identical cards) plus character
+ * offsets into the *rendered* text, so it survives re-parsing and re-layout.
+ */
+export interface LogicNote {
+  id: string;
+  /** The card's text as parsed, without the role tag and the reference parentheses. */
+  card: string;
+  /** 0 for the first card with that text, 1 for the next, … */
+  dup: number;
+  /** Character offsets into the card's rendered text. */
+  start: number;
+  end: number;
+  /** The selected substring as it was rendered, to find the range again after an edit. */
+  text: string;
+  note: string;
+}
+
+export interface MindConfig {  defaultLayout: Layout;
   defaultTheme: string;
   defaultLineStyle: LineStyle;
   headingLevels: number;
@@ -24,7 +44,7 @@ export interface MindConfig {
 }
 
 export type ToWebview =
-  | { type: 'init'; text: string; baseUri: string | null; fileName: string; config: MindConfig; lang: string; canSaveImages: boolean; aiWidth?: number }
+  | { type: 'init'; text: string; baseUri: string | null; fileName: string; config: MindConfig; lang: string; canSaveImages: boolean; aiWidth?: number; notes?: LogicNote[] }
   | { type: 'update'; text: string }
   | { type: 'ack'; text: string }
   | { type: 'config'; config: MindConfig }
@@ -67,4 +87,6 @@ export type FromWebview =
   | { type: 'aiInfo' }
   | { type: 'openAiSettings' }
   /** The Ask AI panel was resized: remember its width. */
-  | { type: 'aiWidth'; width: number };
+  | { type: 'aiWidth'; width: number }
+  /** Annotations added, changed or removed in the logic reader. */
+  | { type: 'saveLogicNotes'; notes: LogicNote[] };

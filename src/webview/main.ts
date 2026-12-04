@@ -1,6 +1,6 @@
 import { escapeNote, imageToken, markdownToNodes, nodesToMarkdown, parseMarkdown, reconcile, serializeDoc, TOPIC_WIDTH_MAX, TOPIC_WIDTH_MIN, walk } from '../shared/markdown';
 import type { Layout, LineStyle, MindDoc, MindNode } from '../shared/model';
-import type { AiAttempt, AiErrorKind, AiProvider, FromWebview, MindConfig, ToWebview } from '../shared/protocol';
+import type { AiAttempt, AiErrorKind, AiProvider, FromWebview, LogicNote, MindConfig, ToWebview } from '../shared/protocol';
 import { applySuggested, buildPrompt, lineDiff, parseSuggestion, readSuggested, subtreeMarkdown, tooBig, topicContext, visibleAnswer, type AiSuggestion, type DiffLine } from '../shared/ai';
 import { renderMarkdown } from './md';
 import { setLang, t } from './i18n';
@@ -99,6 +99,8 @@ const S = {
   aiOpen: false,
   hover: null as string | null,
   started: false,
+  /** Annotations pinned to stretches of text in the logic reader. */
+  notes: [] as LogicNote[],
 };
 
 // ---------------------------------------------------------------- DOM shell
@@ -165,6 +167,10 @@ const logic = new LogicView($<HTMLDivElement>('logic'), {
   },
   openPdf(ref) {
     post({ type: 'openPdf', href: ref.href, page: ref.page, search: ref.search, pos: ref.pos });
+  },
+  saveNotes(notes) {
+    S.notes = notes;
+    post({ type: 'saveLogicNotes', notes });
   },
 });
 // The map's own keys are bound to the hidden editor, which loses the focus while the logic view covers it.
@@ -386,6 +392,7 @@ window.addEventListener('message', (e: MessageEvent<ToWebview>) => {
       S.fileName = m.fileName || 'Mind Map';
       S.baseUri = m.baseUri;
       S.canSaveImages = m.canSaveImages;
+      S.notes = m.notes ?? [];
       setLang(m.lang);
       buildChrome();
       loadText(m.text);
@@ -696,7 +703,7 @@ function render() {
   const swim = parseSwimlane(doc, { fileName: S.fileName });
   if (swim) {
     app.classList.add('logic-mode');
-    logic.show(swim, th);
+    logic.show(swim, th, S.notes);
     return;
   }
   app.classList.remove('logic-mode');

@@ -2,7 +2,7 @@ import * as vscode from 'vscode';
 import * as path from 'path';
 import * as fs from 'fs';
 import { minimalSplice } from './shared/diff';
-import type { FromWebview, MindConfig, ToWebview } from './shared/protocol';
+import type { FromWebview, LogicNote, MindConfig, ToWebview } from './shared/protocol';
 import { SpellService } from './spellService';
 import { AiError, aiInfo, askAI, setApiKey, type AiRun } from './ai';
 import { AI_SYSTEM } from './shared/ai';
@@ -58,6 +58,18 @@ export class MindmapEditorProvider implements vscode.CustomTextEditorProvider {
 
   get state(): vscode.Memento {
     return this.context.globalState;
+  }
+
+  /**
+   * Annotations live beside the document, not in it: the Markdown stays a plain
+   * note, and a note on a card still belongs to that file rather than the window.
+   */
+  readNotes(uri: vscode.Uri): LogicNote[] {
+    return this.context.workspaceState.get<LogicNote[]>(`marklane.notes:${uri.toString()}`, []);
+  }
+
+  saveNotes(uri: vscode.Uri, notes: LogicNote[]): Thenable<void> {
+    return this.context.workspaceState.update(`marklane.notes:${uri.toString()}`, notes);
   }
 
   constructor(private readonly context: vscode.ExtensionContext) {
@@ -171,6 +183,7 @@ class EditorSession {
             lang: vscode.env.language,
             canSaveImages: !!this.docDir,
             aiWidth: this.provider.state.get<number>(AI_WIDTH),
+            notes: this.provider.readNotes(this.document.uri),
           });
           break;
         case 'edit': {
@@ -263,6 +276,9 @@ class EditorSession {
           break;
         case 'aiWidth':
           await this.provider.state.update(AI_WIDTH, Math.round(m.width));
+          break;
+        case 'saveLogicNotes':
+          await this.provider.saveNotes(this.document.uri, m.notes);
           break;
         case 'notify': {
           const fn = m.level === 'error' ? vscode.window.showErrorMessage : m.level === 'warn' ? vscode.window.showWarningMessage : vscode.window.showInformationMessage;

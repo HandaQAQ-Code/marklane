@@ -31,7 +31,8 @@
     postMessage(m) {
       window.__msgs.push(m);
       if (m.type === 'ready') {
-        const load = (text) => { window.__doc = text; show(); send({ type: 'init', text, baseUri: new URL('./', location.href).toString(), fileName: 'sample', config: config(), lang: params.get('lang') || 'en', canSaveImages: true }); };
+        const notes = params.get('notes') ? JSON.parse(params.get('notes')) : [];
+        const load = (text) => { window.__doc = text; show(); send({ type: 'init', text, baseUri: new URL('./', location.href).toString(), fileName: 'sample', config: config(), lang: params.get('lang') || 'en', canSaveImages: true, notes }); };
         if (params.get('empty')) load('');
         else fetch(params.get('file') || 'sample.md').then(r => r.text()).then(load).catch(() => load(window.__sample || ''));
       } else if (m.type === 'edit') {

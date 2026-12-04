@@ -4,6 +4,7 @@
  * which document and theme to show, and forwards keys.
  */
 import type { LogicDoc, LogicEdge, LogicNode, LaneKind } from '../shared/swimlane';
+import type { LogicNote } from '../shared/protocol';
 import { parsePdfRefs, type PdfRef } from '../shared/pdfRef';
 import type { Theme } from './themes';
 import { escapeHtml, renderInline } from './inline';
@@ -16,6 +17,8 @@ export interface LogicHost {
   openSource(): void;
   /** Open a provenance link: the PDF, at its page, search phrase or position. */
   openPdf(ref: PdfRef): void;
+  /** Keep the reader's annotations beside the document (never inside it). */
+  saveNotes(notes: LogicNote[]): void;
 }
 
 type Mode = 'ours' | 'baseline';
@@ -96,6 +99,13 @@ export class LogicView {
   private readonly edgesEl: SVGSVGElement;
   private readonly countEl: HTMLElement;
   private readonly check: HTMLInputElement;
+  private readonly marqueeEl: HTMLElement;
+  private readonly noteUi: HTMLElement;
+  private readonly noteAdd: HTMLButtonElement;
+  private readonly notePop: HTMLElement;
+  private readonly noteQuote: HTMLElement;
+  private readonly noteText: HTMLTextAreaElement;
+  private readonly noteDel: HTMLButtonElement;
 
   private doc: LogicDoc | null = null;
   private th: Theme | null = null;
@@ -108,6 +118,19 @@ export class LogicView {
 
   /** Bumped on every toggle, so a hide that is cancelled mid-fade does nothing. */
   private baselineFade = 0;
+
+  /** Notes pinned to stretches of card text, loaded with the document. */
+  private notes: LogicNote[] = [];
+  /** Box-selected cards; dragging any of them moves the whole set. */
+  private readonly picked = new Set<string>();
+  /** A marquee drag on the empty canvas, in client coordinates. */
+  private marquee: { x1: number; y1: number; x2: number; y2: number; moved: boolean; add: boolean } | null = null;
+  /** How many cards so far share a text, so a note can point at one of them. */
+  private dupCounts = new Map<string, number>();
+  /** The text picked in Edit mode, waiting for the annotation button to be pressed. */
+  private pendingSel: { card: string; dup: number; start: number; end: number; text: string; rect: DOMRect } | null = null;
+  /** The note being edited, if the popover is editing rather than adding. */
+  private editingNote: string | null = null;
 
   private view = { x: 0, y: 0, s: 1 };
   private worldW = 0;
@@ -140,7 +163,16 @@ export class LogicView {
   private panning: { sx: number; sy: number; vx: number; vy: number; moved: boolean } | null = null;
   /** Cards the reader has dragged away from their computed slot, by topic id. */
   private nodeOffsets = new Map<string, { x: number; y: number }>();
-  private dragging: { ln: LayoutNode; sx: number; sy: number; ox: number; oy: number; moved: boolean } | null = null;
+  private dragging: {
+    ln: LayoutNode;
+    sx: number;
+    sy: number;
+    ox: number;
+    oy: number;
+    moved: boolean;
+    /** Every card that moves with this drag: the picked ones, or just this one. */
+    group: { ln: LayoutNode; ox: number; oy: number }[];
+  } | null = null;
   /** A drag ends with a click; that click must not also select the topic. */
   private suppressClick = false;
 
@@ -182,6 +214,20 @@ export class LogicView {
     <svg class="lg-edges" xmlns="http://www.w3.org/2000/svg"></svg>
     <div class="lg-nodes"></div>
   </div>
+  <div class="lg-marquee" hidden></div>
+</div>
+<div class="lg-note-ui">
+  <button type="button" class="lg-note-add" hidden></button>
+  <div class="lg-note-pop" hidden>
+    <div class="lg-note-quote"></div>
+    <textarea class="lg-note-text" rows="3" spellcheck="false"></textarea>
+    <div class="lg-note-row">
+      <button type="button" class="lg-note-del" data-note-act="del" hidden></button>
+      <span class="lg-note-gap"></span>
+      <button type="button" data-note-act="cancel"></button>
+      <button type="button" class="primary" data-note-act="save"></button>
+    </div>
+  </div>
 </div>`;
     this.top = el.querySelector('.lg-top') as HTMLElement;
     this.stage = el.querySelector('.lg-stage') as HTMLElement;
@@ -191,6 +237,13 @@ export class LogicView {
     this.edgesEl = el.querySelector('.lg-edges') as SVGSVGElement;
     this.countEl = el.querySelector('.lg-count') as HTMLElement;
     this.check = el.querySelector('.lg-check input') as HTMLInputElement;
+    this.marqueeEl = el.querySelector('.lg-marquee') as HTMLElement;
+    this.noteUi = el.querySelector('.lg-note-ui') as HTMLElement;
+    this.noteAdd = el.querySelector('.lg-note-add') as HTMLButtonElement;
+    this.notePop = el.querySelector('.lg-note-pop') as HTMLElement;
+    this.noteQuote = el.querySelector('.lg-note-quote') as HTMLElement;
+    this.noteText = el.querySelector('.lg-note-text') as HTMLTextAreaElement;
+    this.noteDel = el.querySelector('.lg-note-del') as HTMLButtonElement;
     try {
       const saved = Number(localStorage.getItem(CARD_W_KEY));
       if (Number.isFinite(saved) && saved >= CARD_W_MIN && saved <= CARD_W_MAX) this.cardW = saved;
@@ -206,7 +259,8 @@ export class LogicView {
 
   // ---------------------------------------------------------------- public API
 
-  show(doc: LogicDoc, th: Theme) {
+  show(doc: LogicDoc, th: Theme, notes?: LogicNote[]) {
+    if (notes) this.notes = notes;
     const key = `${doc.title}|${doc.lanes.map(l => l.nodes.length).join(',')}|${doc.edges.length}`;
     if (!this.visible || key !== this.docKey) this.shouldFit = true;
     this.docKey = key;
@@ -252,9 +306,12 @@ export class LogicView {
   /** Esc / zoom keys while the logic view is showing. Returns true when handled. */
   key(e: KeyboardEvent, mod: boolean): boolean {
     if (!this.visible) return false;
+    // The annotation popover owns the keyboard while it is open.
+    if ((e.target as HTMLElement)?.closest?.('.lg-note-ui')) return false;
     const k = e.key;
     if (k === 'Escape') {
       this.selected = null;
+      this.setPicked([]);
       this.spotlight(this.hover);
       return true;
     }
@@ -303,6 +360,14 @@ export class LogicView {
     if (zin) zin.title = t('zoomIn');
     const pct = this.top.querySelector<HTMLElement>('.lg-pct');
     if (pct) pct.title = t('logicPanHint');
+    this.noteAdd.textContent = t('logicAnnotate');
+    this.noteAdd.title = t('logicAnnotateHint');
+    this.noteText.placeholder = t('logicNotePlaceholder');
+    this.noteDel.textContent = t('logicNoteDelete');
+    const cancel = this.notePop.querySelector<HTMLElement>('[data-note-act="cancel"]');
+    if (cancel) cancel.textContent = t('logicNoteCancel');
+    const save = this.notePop.querySelector<HTMLElement>('[data-note-act="save"]');
+    if (save) save.textContent = t('logicNoteSave');
   }
 
   private index() {
@@ -404,6 +469,7 @@ export class LogicView {
 
   /** Select mode also makes a drag on a card pan instead of selecting its text. */
   private setTextMode(mode: 'select' | 'edit') {
+    this.closeNoteUi();
     this.textMode = mode;
     this.applyTextMode();
     try {
@@ -450,7 +516,8 @@ export class LogicView {
       foldBtn.classList.toggle('on', allFolded);
     }
     const edges = this.edgeEls.size;
-    this.countEl.textContent = `${t('logicNodes').replace('{0}', String(this.layoutNodes.size))} · ${t('logicLinks').replace('{0}', String(edges))}`;
+    const picked = this.picked.size > 1 ? ` · ${t('logicPicked').replace('{0}', String(this.picked.size))}` : '';
+    this.countEl.textContent = `${t('logicNodes').replace('{0}', String(this.layoutNodes.size))} · ${t('logicLinks').replace('{0}', String(edges))}${picked}`;
   }
 
   private applyThemeVars(th: Theme) {
@@ -486,6 +553,11 @@ export class LogicView {
     s.setProperty('--lg-ref-soft', dark ? 'rgba(180,161,255,.10)' : '#f7f4ff');
     s.setProperty('--lg-evidence', dark ? '#8ee6d8' : '#0f766e');
     s.setProperty('--lg-evidence-soft', dark ? 'rgba(142,230,216,.11)' : '#f0fbf9');
+    // Annotations read as highlighter, not as another relation colour.
+    s.setProperty('--lg-note', dark ? '#f5c76a' : '#b45309');
+    s.setProperty('--lg-note-soft', dark ? 'rgba(245,199,106,.18)' : 'rgba(251,191,36,.22)');
+    s.setProperty('--lg-note-hover', dark ? 'rgba(245,199,106,.3)' : 'rgba(251,191,36,.36)');
+    s.setProperty('--lg-pick-fill', dark ? 'rgba(127,178,255,.10)' : 'rgba(37,99,235,.07)');
     this.weakColor = dark ? '#fda06b' : '#c2410c';
     // The chain arrows are drawn in the colour of the lane they lead into, so
     // the SVG markers need the resolved value rather than the CSS variable.
@@ -502,6 +574,7 @@ export class LogicView {
     const doc = this.doc;
     if (!doc) return;
     this.layoutNodes.clear();
+    this.dupCounts.clear();
     this.edgeEls.clear();
     this.branchEls.clear();
     this.srcRefs.clear();
@@ -548,6 +621,7 @@ export class LogicView {
     this.edgesEl.setAttribute('height', String(this.worldH));
     this.edgesEl.setAttribute('viewBox', `0 0 ${this.worldW} ${this.worldH}`);
     this.drawEdges();
+    for (const id of [...this.picked]) if (!this.layoutNodes.has(id)) this.picked.delete(id);
     this.applySpotlight(this.selected ?? this.hover);
     this.applyView();
     this.refreshTop();
@@ -699,6 +773,13 @@ export class LogicView {
         .replace(/^[\s|｜/、,，;；]+|[\s|｜/、,，;；]+$/g, '')
         .trim();
     }
+    // A note is keyed by what the card says, so it survives re-parsing and a
+    // re-layout: the text, its rank among identical cards, and offsets in it.
+    const dupe = this.dupCounts.get(body) ?? 0;
+    this.dupCounts.set(body, dupe + 1);
+    el.dataset.card = body;
+    el.dataset.dup = String(dupe);
+    if (this.picked.has(n.id)) el.classList.add('picked');
     const src = pdfs.length
       ? `<span class="lg-srcs">${pdfs
           .map(
@@ -715,6 +796,7 @@ export class LogicView {
     el.innerHTML =
       `${chip}` + `${body ? `<div class="lg-text">${renderInline(body)}</div>` : ''}` + `${src}${badge}`;
     this.nodesEl.appendChild(el);
+    this.paintNotes(el);
     const off = this.nodeOffsets.get(n.id);
     const ln: LayoutNode = {
       n,
@@ -773,6 +855,262 @@ export class LogicView {
 
   private paintNode(ln: LayoutNode) {
     ln.el.style.transform = `translate(${Math.round(ln.absX)}px,${Math.round(ln.absY)}px)`;
+  }
+
+  // ----------------------------------------------------------- annotations
+
+  /**
+   * Wrap every note that belongs to this card.
+   *
+   * The card's text is rebuilt on each layout, so the spans are re-created from
+   * the note's offsets; when the text moved (an edit before the quote), the
+   * stored string is searched for instead, and a note whose text is gone is
+   * simply not drawn.
+   */
+  private paintNotes(el: HTMLElement) {
+    const box = el.querySelector<HTMLElement>('.lg-text');
+    if (!box) return;
+    for (const old of [...box.querySelectorAll('.lg-note')]) {
+      old.replaceWith(document.createTextNode(old.textContent ?? ''));
+    }
+    box.normalize();
+    if (!this.notes.length) return;
+    const card = el.dataset.card ?? '';
+    const dup = Number(el.dataset.dup ?? '0');
+    const full = box.textContent ?? '';
+    for (const note of this.notes) {
+      if (note.card !== card || note.dup !== dup) continue;
+      let start = note.start;
+      let end = note.end;
+      if (full.slice(start, end) !== note.text) {
+        const at = full.indexOf(note.text);
+        if (at < 0) continue;
+        start = at;
+        end = at + note.text.length;
+      }
+      this.wrapRange(box, start, end, note);
+    }
+  }
+
+  /** Build a `<span class="lg-note">` around [start, end) of the box's text. */
+  private wrapRange(box: HTMLElement, start: number, end: number, note: LogicNote) {
+    const walker = document.createTreeWalker(box, NodeFilter.SHOW_TEXT);
+    const nodes: Text[] = [];
+    for (let n = walker.nextNode(); n; n = walker.nextNode()) nodes.push(n as Text);
+    let pos = 0;
+    for (const node of nodes) {
+      const len = node.data.length;
+      const from = Math.max(start, pos);
+      const to = Math.min(end, pos + len);
+      pos += len;
+      if (from >= to) continue;
+      const range = document.createRange();
+      range.setStart(node, from - (pos - len));
+      range.setEnd(node, to - (pos - len));
+      const span = document.createElement('span');
+      span.className = 'lg-note';
+      span.dataset.noteId = note.id;
+      span.title = note.note;
+      try {
+        range.surroundContents(span);
+      } catch {
+        /* a range that crosses an element boundary: skip it rather than break the card */
+      }
+    }
+  }
+
+  private repaintNotes() {
+    for (const el of this.nodesEl.querySelectorAll<HTMLElement>('.lg-node')) this.paintNotes(el);
+  }
+
+  /** Replace the box selection and mirror it on the cards. */
+  private setPicked(ids: string[]) {
+    this.picked.clear();
+    for (const id of ids) this.picked.add(id);
+    for (const el of this.nodesEl.querySelectorAll<HTMLElement>('.lg-node')) {
+      el.classList.toggle('picked', this.picked.has(el.dataset.id!));
+    }
+    this.refreshTop();
+  }
+
+  /** The `.lg-text` a selection endpoint belongs to, if any. */
+  private textBoxOf(node: Node | null): HTMLElement | null {
+    if (!node) return null;
+    const el = node.nodeType === Node.TEXT_NODE ? node.parentElement : (node as HTMLElement);
+    return el?.closest<HTMLElement>('.lg-text') ?? null;
+  }
+
+  /** Remember what is selected in Edit mode and offer to annotate it. */
+  private readSelection() {
+    if (this.textMode !== 'edit') return;
+    const sel = window.getSelection();
+    if (!sel || sel.isCollapsed || !sel.rangeCount) {
+      this.closeNoteUi();
+      return;
+    }
+    const range = sel.getRangeAt(0);
+    const box = this.textBoxOf(range.startContainer);
+    if (!box || box !== this.textBoxOf(range.endContainer)) {
+      this.closeNoteUi();
+      return;
+    }
+    const cardEl = box.closest<HTMLElement>('.lg-node');
+    const text = range.toString();
+    if (!cardEl || !text.trim()) {
+      this.closeNoteUi();
+      return;
+    }
+    let start = 0;
+    try {
+      const pre = document.createRange();
+      pre.selectNodeContents(box);
+      pre.setEnd(range.startContainer, range.startOffset);
+      start = pre.toString().length;
+    } catch {
+      this.closeNoteUi();
+      return;
+    }
+    const rect = range.getBoundingClientRect();
+    if (!rect.width && !rect.height) {
+      this.closeNoteUi();
+      return;
+    }
+    this.pendingSel = {
+      card: cardEl.dataset.card ?? '',
+      dup: Number(cardEl.dataset.dup ?? '0'),
+      start,
+      end: start + text.length,
+      text,
+      rect,
+    };
+    this.openNoteAdd(rect);
+  }
+
+  private openNoteAdd(rect: DOMRect) {
+    this.noteUi.hidden = false;
+    this.notePop.hidden = true;
+    this.noteAdd.hidden = false;
+    const x = Math.min(Math.max(rect.left + rect.width / 2, 60), window.innerWidth - 60);
+    const y = Math.max(rect.top - 10, 96);
+    this.noteAdd.style.left = `${x}px`;
+    this.noteAdd.style.top = `${y}px`;
+  }
+
+  /** The editor popover, positioned under the selection or the note it edits. */
+  private openNotePop(rect: DOMRect, note?: LogicNote) {
+    this.noteUi.hidden = false;
+    this.noteAdd.hidden = true;
+    this.notePop.hidden = false;
+    const width = Math.min(320, window.innerWidth - 24);
+    const x = Math.min(Math.max(rect.left, 12), Math.max(12, window.innerWidth - width - 12));
+    const y = Math.max(12, Math.min(rect.bottom + 10, window.innerHeight - 200));
+    this.notePop.style.left = `${x}px`;
+    this.notePop.style.top = `${y}px`;
+    this.notePop.style.width = `${width}px`;
+    this.editingNote = note?.id ?? null;
+    this.noteDel.hidden = !note;
+    this.noteText.value = note?.note ?? '';
+    const quote = note?.text ?? this.pendingSel?.text ?? '';
+    this.noteQuote.textContent = quote.length > 90 ? `${quote.slice(0, 90)}…` : quote;
+    this.noteQuote.title = quote;
+    this.noteText.focus();
+    this.noteText.setSelectionRange(this.noteText.value.length, this.noteText.value.length);
+  }
+
+  private commitNote() {
+    const body = this.noteText.value.trim();
+    if (!body) {
+      if (this.editingNote) this.deleteNote();
+      else this.closeNoteUi();
+      return;
+    }
+    if (this.editingNote) {
+      const found = this.notes.find(n => n.id === this.editingNote);
+      if (found) found.note = body;
+    } else if (this.pendingSel) {
+      const s = this.pendingSel;
+      this.notes.push({
+        id: `n${Date.now().toString(36)}-${this.notes.length}`,
+        card: s.card,
+        dup: s.dup,
+        start: s.start,
+        end: s.end,
+        text: s.text,
+        note: body,
+      });
+    }
+    this.host.saveNotes(this.notes);
+    this.repaintNotes();
+    this.closeNoteUi();
+    window.getSelection()?.removeAllRanges();
+  }
+
+  private deleteNote() {
+    if (!this.editingNote) return;
+    this.notes = this.notes.filter(n => n.id !== this.editingNote);
+    this.host.saveNotes(this.notes);
+    this.repaintNotes();
+    this.closeNoteUi();
+  }
+
+  private closeNoteUi() {
+    this.noteUi.hidden = true;
+    this.noteAdd.hidden = true;
+    this.notePop.hidden = true;
+    this.pendingSel = null;
+    this.editingNote = null;
+  }
+
+  // --------------------------------------------------------------- marquee
+
+  /** Left-dragging the empty canvas draws a box; every card it touches joins the set. */
+  private startMarquee(e: MouseEvent) {
+    const r = this.stage.getBoundingClientRect();
+    this.marquee = { x1: e.clientX - r.left, y1: e.clientY - r.top, x2: e.clientX - r.left, y2: e.clientY - r.top, moved: false, add: e.shiftKey };
+    this.marqueeEl.hidden = true;
+    e.preventDefault();
+  }
+
+  private moveMarquee(e: MouseEvent) {
+    const m = this.marquee;
+    if (!m) return;
+    const r = this.stage.getBoundingClientRect();
+    m.x2 = e.clientX - r.left;
+    m.y2 = e.clientY - r.top;
+    if (!m.moved && Math.abs(m.x2 - m.x1) + Math.abs(m.y2 - m.y1) < 4) return;
+    m.moved = true;
+    const left = Math.min(m.x1, m.x2);
+    const top = Math.min(m.y1, m.y2);
+    const w = Math.abs(m.x2 - m.x1);
+    const h = Math.abs(m.y2 - m.y1);
+    this.marqueeEl.hidden = false;
+    this.marqueeEl.style.left = `${left}px`;
+    this.marqueeEl.style.top = `${top}px`;
+    this.marqueeEl.style.width = `${w}px`;
+    this.marqueeEl.style.height = `${h}px`;
+
+    // Hit-test in client coordinates: the cards live in a transformed world.
+    const box = { left: r.left + left, top: r.top + top, right: r.left + left + w, bottom: r.top + top + h };
+    const keep = m.add ? new Set(this.picked) : new Set<string>();
+    for (const el of this.nodesEl.querySelectorAll<HTMLElement>('.lg-node')) {
+      const b = el.getBoundingClientRect();
+      if (b.right < box.left || b.left > box.right || b.bottom < box.top || b.top > box.bottom) continue;
+      keep.add(el.dataset.id!);
+    }
+    this.setPicked([...keep]);
+  }
+
+  private endMarquee(): boolean {
+    const m = this.marquee;
+    if (!m) return false;
+    this.marquee = null;
+    this.marqueeEl.hidden = true;
+    if (!m.moved) {
+      this.setPicked([]);
+      this.selected = null;
+      this.spotlight(this.hover);
+    }
+    return true;
   }
 
   // ---------------------------------------------------------------- edges
@@ -1126,7 +1464,9 @@ export class LogicView {
     );
 
     this.el.addEventListener('mousedown', e => {
-      const grip = (e.target as HTMLElement).closest('.lg-grip');
+      const target = e.target as HTMLElement;
+      if (!target.closest('.lg-note-ui') && !target.closest('.lg-note')) this.closeNoteUi();
+      const grip = target.closest('.lg-grip');
       if (!grip) return;
       e.preventDefault();
       e.stopPropagation();
@@ -1146,14 +1486,22 @@ export class LogicView {
     });
 
     this.stage.addEventListener('mousedown', e => {
-      if (e.button !== 1) return;
       const t = e.target as HTMLElement;
-      if (t.closest('.lg-node') || t.closest('.lg-grip') || t.closest('button')) return;
-      this.panning = { sx: e.clientX, sy: e.clientY, vx: this.view.x, vy: this.view.y, moved: false };
-      this.stage.classList.add('panning');
-      e.preventDefault();
+      if (t.closest('.lg-node') || t.closest('.lg-grip') || t.closest('button') || t.closest('.lg-note-ui')) return;
+      if (e.button === 1) {
+        this.panning = { sx: e.clientX, sy: e.clientY, vx: this.view.x, vy: this.view.y, moved: false };
+        this.stage.classList.add('panning');
+        e.preventDefault();
+        return;
+      }
+      // Left drag on the empty canvas draws a selection box over the cards.
+      if (e.button === 0) this.startMarquee(e);
     });
     window.addEventListener('mousemove', e => {
+      if (this.marquee) {
+        this.moveMarquee(e);
+        return;
+      }
       const r = this.resizing;
       if (r) {
         const next = r.start + (e.clientX - r.sx) / this.view.s / r.levels;
@@ -1167,12 +1515,15 @@ export class LogicView {
         const dy = (e.clientY - d.sy) / this.view.s;
         if (!d.moved && Math.abs(dx) + Math.abs(dy) < 2) return;
         d.moved = true;
-        d.ln.ox = d.ox + dx;
-        d.ln.oy = d.oy + dy;
-        d.ln.absX = d.ln.x + d.ln.ox;
-        d.ln.absY = d.ln.y + d.ln.oy;
-        this.nodeOffsets.set(d.ln.n.id, { x: d.ln.ox, y: d.ln.oy });
-        this.paintNode(d.ln);
+        // A box selection moves as one piece: every picked card takes the delta.
+        for (const g of d.group) {
+          g.ln.ox = g.ox + dx;
+          g.ln.oy = g.oy + dy;
+          g.ln.absX = g.ln.x + g.ln.ox;
+          g.ln.absY = g.ln.y + g.ln.oy;
+          this.nodeOffsets.set(g.ln.n.id, { x: g.ln.ox, y: g.ln.oy });
+          this.paintNode(g.ln);
+        }
         this.drawEdges();
         return;
       }
@@ -1194,6 +1545,7 @@ export class LogicView {
     };
     window.addEventListener('blur', () => void endResize());
     window.addEventListener('mouseup', () => {
+      if (this.endMarquee()) return;
       if (endResize()) return;
       if (this.dragging) {
         this.suppressClick = this.dragging.moved;
@@ -1217,10 +1569,25 @@ export class LogicView {
       if (t.closest('button') || t.closest('.lg-grip')) return;
       const nodeEl = t.closest<HTMLElement>('.lg-node');
       if (!nodeEl) return;
-      const ln = this.layoutNodes.get(nodeEl.dataset.id!);
+      const id = nodeEl.dataset.id!;
+      const ln = this.layoutNodes.get(id);
       if (!ln) return;
       e.preventDefault();
-      this.dragging = { ln, sx: e.clientX, sy: e.clientY, ox: ln.ox, oy: ln.oy, moved: false };
+      // A card inside the box selection drags the whole selection with it.
+      if (!this.picked.has(id)) this.setPicked([]);
+      const members = (this.picked.size ? [...this.picked] : [id])
+        .map(gid => this.layoutNodes.get(gid))
+        .filter((x): x is LayoutNode => !!x);
+      if (!members.includes(ln)) members.push(ln);
+      this.dragging = {
+        ln,
+        sx: e.clientX,
+        sy: e.clientY,
+        ox: ln.ox,
+        oy: ln.oy,
+        moved: false,
+        group: members.map(g => ({ ln: g, ox: g.ox, oy: g.oy })),
+      };
       this.el.classList.add('dragging-node');
     });
 
@@ -1230,6 +1597,16 @@ export class LogicView {
         return;
       }
       const t = e.target as HTMLElement;
+      const noteEl = t.closest<HTMLElement>('.lg-note');
+      if (noteEl) {
+        e.stopPropagation();
+        const found = this.notes.find(n => n.id === noteEl.dataset.noteId);
+        if (found) {
+          this.pendingSel = null;
+          this.openNotePop(noteEl.getBoundingClientRect(), found);
+        }
+        return;
+      }
       const src = t.closest<HTMLElement>('[data-src-node]');
       if (src) {
         e.stopPropagation();
@@ -1250,6 +1627,16 @@ export class LogicView {
       const nodeEl = t.closest<HTMLElement>('.lg-node');
       if (!nodeEl) return;
       const id = nodeEl.dataset.id!;
+      if (e.shiftKey) {
+        // Shift-click adds to the box selection instead of moving the spotlight.
+        e.stopPropagation();
+        const next = new Set(this.picked);
+        if (next.has(id)) next.delete(id);
+        else next.add(id);
+        this.setPicked([...next]);
+        return;
+      }
+      this.setPicked([]);
       this.selected = this.selected === id ? null : id;
       this.spotlight(this.selected);
       if (this.selected) {
@@ -1288,6 +1675,33 @@ export class LogicView {
     this.nodesEl.addEventListener('mouseleave', () => {
       this.hover = null;
       if (!this.selected) this.spotlight(null);
+    });
+
+    this.el.addEventListener('mouseup', e => {
+      if ((e.target as HTMLElement).closest('.lg-note-ui')) return;
+      if (this.textMode !== 'edit') return;
+      // Let the browser finish the selection before reading it.
+      window.setTimeout(() => this.readSelection(), 0);
+    });
+    this.noteAdd.addEventListener('click', () => {
+      const sel = this.pendingSel;
+      if (sel) this.openNotePop(sel.rect);
+    });
+    this.noteUi.addEventListener('click', e => {
+      const btn = (e.target as HTMLElement).closest<HTMLElement>('[data-note-act]');
+      if (!btn) return;
+      const act = btn.dataset.noteAct;
+      if (act === 'save') this.commitNote();
+      else if (act === 'cancel') this.closeNoteUi();
+      else if (act === 'del') this.deleteNote();
+    });
+    this.noteText.addEventListener('keydown', e => {
+      e.stopPropagation();
+      if (e.key === 'Escape') this.closeNoteUi();
+      else if (e.key === 'Enter' && !e.shiftKey) {
+        e.preventDefault();
+        this.commitNote();
+      }
     });
 
     this.lanesEl.addEventListener('click', e => {

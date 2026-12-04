@@ -1,6 +1,13 @@
 # Changelog
 
+## 0.8.0
+
+- **Annotations on a stretch of text.** In Edit mode, select a phrase inside a card and press **Note**: the words get a highlighter mark with a dotted underline, and the note shows when the mouse rests on them; clicking the mark edits or deletes it. Notes are stored beside the document (workspace state), so the Markdown stays a plain note — at the cost of not travelling with the file.
+- **Box selection and group moves.** Left-dragging the empty canvas used to do nothing; it now draws a dashed box that picks every card it touches. Dragging any picked card moves the whole set by the same delta, `Shift`-click adds or removes one, `Esc` or a click on empty space clears, and the count line reports `N selected`. Panning stays on the middle button.
+- **Notes survive the layout.** A note is keyed by the card's text, its rank among identical cards and offsets into the rendered text, so folding, resizing, switching Ours/Baseline or re-parsing the document does not lose it; a note whose quote was edited away is skipped rather than misplaced.
+
 ## 0.7.0
+
 
 - **Baseline diagnosis.** `【Baseline · 优秀】` / `【Baseline · 沿用】` now renders as a solid green card with a `✓ 优秀` badge: the part of the old method that is kept. `【Baseline · 待改进】` / `【Baseline · 瓶颈】` renders dashed coral with a `⚠ 待改进` badge: the bottleneck a new architecture has to answer. Plain `【Baseline】` keeps the neutral comparison box, and the badge repeats the writer's own word instead of forcing a fixed vocabulary.
 - **`【Ref】` prior-work trees and `【印证】` evidence cards.** A `【Ref】` subtree is drawn as a literature rail — book badge, quieter background, its own lane position — and every `【印证】` / `【佐证】` child becomes a shield-badged evidence card, one paper per card, so several papers can back the same method. A Ref tree is not a Baseline: it stays on screen when the old method is hidden.

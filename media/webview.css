@@ -2944,6 +2944,150 @@ button {
   opacity: 1;
 }
 
+/* ------------------------------------------------------------- annotation -- */
+
+/* Text carrying a note is marked like a highlighter, not like a link. */
+.lg-note {
+  border-bottom: 2px dotted var(--lg-note, #b45309);
+  border-radius: 2px;
+  background: var(--lg-note-soft, rgba(251, 191, 36, 0.22));
+  cursor: help;
+}
+
+.lg-note:hover {
+  background: var(--lg-note-hover, rgba(251, 191, 36, 0.36));
+}
+
+.lg-note-ui {
+  position: fixed;
+  inset: 0;
+  z-index: 60;
+  pointer-events: none;
+}
+
+.lg-note-add {
+  position: absolute;
+  transform: translate(-50%, -100%);
+  padding: 4px 11px;
+  border: 1px solid var(--lg-accent);
+  border-radius: 999px;
+  background: var(--lg-card);
+  color: var(--lg-accent);
+  font: inherit;
+  font-size: 11.5px;
+  line-height: 1.5;
+  white-space: nowrap;
+  cursor: pointer;
+  pointer-events: auto;
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.2);
+}
+
+.lg-note-add:hover {
+  background: var(--lg-accent);
+  color: var(--lg-card);
+}
+
+.lg-note-pop {
+  position: absolute;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px;
+  border: 1px solid var(--lg-border, var(--ui-border));
+  border-radius: 10px;
+  background: var(--lg-card);
+  box-shadow: 0 14px 38px rgba(0, 0, 0, 0.3);
+  pointer-events: auto;
+}
+
+.lg-note-quote {
+  max-height: 34px;
+  overflow: hidden;
+  padding-left: 7px;
+  border-left: 2px solid var(--lg-note, #b45309);
+  color: var(--lg-muted);
+  font-size: 11px;
+  line-height: 1.5;
+}
+
+.lg-note-text {
+  box-sizing: border-box;
+  width: 100%;
+  min-height: 58px;
+  padding: 6px 8px;
+  border: 1px solid var(--lg-border, var(--ui-border));
+  border-radius: 6px;
+  background: transparent;
+  color: var(--ui-fg);
+  font: inherit;
+  font-size: 12px;
+  line-height: 1.5;
+  resize: vertical;
+}
+
+.lg-note-text:focus {
+  outline: 1px solid var(--lg-accent);
+  border-color: var(--lg-accent);
+}
+
+.lg-note-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.lg-note-row button {
+  padding: 4px 10px;
+  border: 1px solid var(--lg-border, var(--ui-border));
+  border-radius: 6px;
+  background: transparent;
+  color: var(--ui-fg);
+  font: inherit;
+  font-size: 11.5px;
+  cursor: pointer;
+}
+
+.lg-note-row button:hover {
+  border-color: var(--lg-accent);
+  color: var(--lg-accent);
+}
+
+.lg-note-row button.primary {
+  border-color: var(--lg-accent);
+  background: var(--lg-accent);
+  color: #fff;
+}
+
+.lg-note-row button.primary:hover {
+  color: #fff;
+  opacity: 0.9;
+}
+
+.lg-note-del {
+  color: var(--lg-weak) !important;
+  border-color: var(--lg-weak) !important;
+}
+
+.lg-note-gap {
+  flex: 1;
+}
+
+/* ---------------------------------------------------------------- marquee -- */
+
+.lg-marquee {
+  position: absolute;
+  z-index: 6;
+  border: 1px dashed var(--lg-accent);
+  border-radius: 4px;
+  background: var(--lg-pick-fill, rgba(37, 99, 235, 0.07));
+  pointer-events: none;
+}
+
+.lg-node.picked {
+  outline: 2px dashed var(--lg-accent);
+  outline-offset: 2px;
+}
+
 @media (max-width: 920px) {
   .lg-count {
     display: none;
