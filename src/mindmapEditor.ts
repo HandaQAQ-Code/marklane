@@ -1,5 +1,6 @@
 import * as vscode from 'vscode';
 import * as path from 'path';
+import * as fs from 'fs';
 import { minimalSplice } from './shared/diff';
 import type { FromWebview, MindConfig, ToWebview } from './shared/protocol';
 import { SpellService } from './spellService';
@@ -104,6 +105,8 @@ class EditorSession {
   public webviewReady = false;
   /** Ask AI questions still running, by id. */
   private readonly aiRuns = new Map<string, AiRun>();
+  /** Last PDF open, so a double-click does not open the same page twice. */
+  private lastPdf: { key: string; at: number } | null = null;
 
   constructor(
     private readonly provider: MindmapEditorProvider,
@@ -382,18 +385,37 @@ class EditorSession {
    */
   private async openPdf(m: { href: string; page?: number; search?: string; pos?: number }) {
     const frag = pdfFragment(m);
+    let target: vscode.Uri;
     if (/^https?:/i.test(m.href)) {
-      await vscode.env.openExternal(vscode.Uri.parse(m.href).with({ fragment: frag }));
-      return;
+      target = vscode.Uri.parse(m.href).with({ fragment: frag });
+    } else {
+      const uri = this.resolveLocal(m.href.split('#')[0]);
+      if (!uri) {
+        void vscode.window.showWarningMessage(`Marklane: cannot resolve ${m.href}`);
+        return;
+      }
+      if (uri.scheme === 'file' && !fs.existsSync(uri.fsPath)) {
+        void vscode.window.showWarningMessage(
+          `Marklane: ${path.basename(uri.fsPath)} is not next to this note. Put the PDF beside the Markdown, or fix the link.`,
+        );
+        return;
+      }
+      target = frag ? uri.with({ fragment: frag }) : uri;
     }
-    const uri = this.resolveLocal(m.href.split('#')[0]);
-    if (!uri) {
-      void vscode.window.showWarningMessage(`Marklane: cannot resolve ${m.href}`);
-      return;
-    }
-    const target = frag ? uri.with({ fragment: frag }) : uri;
-    if (this.hasPdfEditor() || uri.scheme !== 'file') {
-      await vscode.commands.executeCommand('vscode.open', target, vscode.ViewColumn.Beside);
+    // A double-click sends two clicks; opening twice litters the editor with tabs.
+    const key = target.toString();
+    const now = Date.now();
+    if (this.lastPdf?.key === key && now - this.lastPdf.at < 900) return;
+    this.lastPdf = { key, at: now };
+
+    if (this.hasPdfEditor() || target.scheme !== 'file') {
+      // A preview tab replaces the previous one, so paging through the paper does
+      // not pile up one PDF editor per page in the same column.
+      await vscode.commands.executeCommand('vscode.open', target, {
+        viewColumn: vscode.ViewColumn.Beside,
+        preserveFocus: false,
+        preview: true,
+      });
       return;
     }
     await vscode.env.openExternal(target);

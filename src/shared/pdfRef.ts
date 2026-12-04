@@ -71,11 +71,15 @@ export function parsePdfRef(text: string): PdfRef | null {
   return null;
 }
 
-/** Build the fragment handed to the PDF viewer. Search wins over a raw position. */
+/**
+ * Build the fragment handed to `Uri.with({ fragment })`. Keep it raw: VS Code
+ * encodes the fragment when it builds the URI, so pre-encoding turns `%20` into
+ * `%2520` and the reader searches for the literal `%20`.
+ */
 export function pdfFragment(ref: Pick<PdfRef, 'page' | 'search' | 'pos'>): string {
   const parts: string[] = [];
   if (ref.page) parts.push(`page=${ref.page}`);
-  if (ref.search) parts.push(`search=${encodeURIComponent(ref.search)}`);
+  if (ref.search) parts.push(`search=${ref.search}`);
   else if (ref.pos !== undefined) parts.push(`pos=${ref.pos}`);
   return parts.join('&');
 }

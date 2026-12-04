@@ -41,9 +41,10 @@ test('a link without a fragment is still a provenance link', () => {
 });
 
 test('building a fragment prefers the phrase over a position', () => {
-  assert.equal(pdfFragment({ page: 4, search: 'a b' }), 'page=4&search=a%20b');
+  // Raw on purpose: Uri.with() encodes the fragment. Pre-encoding would ship %2520.
+  assert.equal(pdfFragment({ page: 4, search: 'a b' }), 'page=4&search=a b');
   assert.equal(pdfFragment({ page: 9, pos: 62 }), 'page=9&pos=62');
-  assert.equal(pdfFragment({ search: 'a&b' }), 'search=a%26b');
+  assert.equal(pdfFragment({ search: 'a&b' }), 'search=a&b');
 });
 
 test('positions are clamped to the page', () => {
