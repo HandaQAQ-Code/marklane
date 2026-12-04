@@ -660,7 +660,10 @@ export class LogicView {
       const word = n.statusLabel;
       if (n.status === 'good') return badge('chip-good', GLYPH.check, word || t('logicKept'), `Baseline · ${word ?? t('logicKept')}`);
       if (n.status === 'weak') return badge('chip-weak', GLYPH.warn, word || t('logicWeak'), `Baseline · ${word ?? t('logicWeak')}`);
-      return `<span class="lg-chip">Baseline${n.variant ? ` · ${escapeHtml(n.variant)}` : ''}</span>`;
+      // An unrecognised word is not a diagnosis, but it is still what the writer
+      // called this leaf, so it stays on the neutral badge.
+      const extra = word ?? n.variant;
+      return `<span class="lg-chip">Baseline${extra ? ` · ${escapeHtml(extra)}` : ''}</span>`;
     }
     if (n.role === 'ours') return `<span class="lg-chip">Ours${n.variant ? ` · ${escapeHtml(n.variant)}` : ''}</span>`;
     if (n.role === 'ref') return badge('chip-ref', GLYPH.book, n.variant ? `Ref · ${n.variant}` : 'Ref', t('logicRef'));
