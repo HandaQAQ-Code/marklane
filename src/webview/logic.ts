@@ -33,6 +33,9 @@ interface LayoutNode {
   inner: number;
   absX: number;
   absY: number;
+  /** Manual offset from the computed slot: dragging a card moves that card alone. */
+  ox: number;
+  oy: number;
   /** 1 = children grow right, -1 = children grow left (Solve reads back toward Problem). */
   dir: 1 | -1;
   children: LayoutNode[];
@@ -115,6 +118,11 @@ export class LogicView {
   private rootH = 0;
   private rootY = 0;
   private panning: { sx: number; sy: number; vx: number; vy: number; moved: boolean } | null = null;
+  /** Cards the reader has dragged away from their computed slot, by topic id. */
+  private nodeOffsets = new Map<string, { x: number; y: number }>();
+  private dragging: { ln: LayoutNode; sx: number; sy: number; ox: number; oy: number; moved: boolean } | null = null;
+  /** A drag ends with a click; that click must not also select the topic. */
+  private suppressClick = false;
 
   visible = false;
 
@@ -124,25 +132,29 @@ export class LogicView {
   ) {
     el.innerHTML = `
 <div class="lg-top">
-  <div class="lg-seg" role="group">
-    <button type="button" data-mode="ours">${escapeHtml(t('logicOurs'))}</button>
-    <button type="button" data-mode="baseline">${escapeHtml(t('logicBaseline'))}</button>
-  </div>
-  <label class="lg-check"><input type="checkbox" checked><span>${escapeHtml(t('logicShowBaseline'))}</span></label>
-  <div class="lg-seg lg-textmode" role="group">
-    <button type="button" data-textmode="select">${escapeHtml(t('logicSelectMode'))}</button>
-    <button type="button" data-textmode="edit">${escapeHtml(t('logicEditMode'))}</button>
+  <div class="lg-bar">
+    <button type="button" class="lg-tool" data-mode="ours"><svg viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 2.3l2.1 4.3 4.7.7-3.4 3.3.8 4.7L9 13l-4.2 2.3.8-4.7L2.2 7.3l4.7-.7z"/></svg><span>${escapeHtml(t('logicOurs'))}</span></button>
+    <button type="button" class="lg-tool" data-mode="baseline"><svg viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 5.5h12v7H3z" stroke-dasharray="2.4 2.2"/></svg><span>${escapeHtml(t('logicBaseline'))}</span></button>
+    <span class="lg-bar-sep"></span>
+    <label class="lg-tool lg-check" title="${escapeHtml(t('logicShowBaseline'))}">
+      <input type="checkbox" checked><svg viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M1.8 9S4.5 4.6 9 4.6 16.2 9 16.2 9 13.5 13.4 9 13.4 1.8 9 1.8 9z"/><circle cx="9" cy="9" r="2.1"/></svg><span>${escapeHtml(t('logicShowBaseline'))}</span>
+    </label>
+    <span class="lg-bar-sep"></span>
+    <button type="button" class="lg-tool" data-textmode="select"><svg viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 2.8l7.6 6.1-3.3.7 1.6 3.9-1.9.8-1.6-3.9L4 12.9z"/></svg><span>${escapeHtml(t('logicSelectMode'))}</span></button>
+    <button type="button" class="lg-tool" data-textmode="edit"><svg viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 13.2l.9-3 7.3-7.3 2.9 2.9-7.3 7.3z"/><path d="M10.4 4l2.9 2.9"/></svg><span>${escapeHtml(t('logicEditMode'))}</span></button>
+    <span class="lg-bar-sep"></span>
+    <button type="button" class="lg-tool" data-act="fold"><svg viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 3.6l5 5 5-5"/><path d="M4 14.4l5-5 5 5"/></svg><span>${escapeHtml(t('logicFoldAll'))}</span></button>
+    <button type="button" class="lg-tool" data-act="reset"><svg viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3.2 9a5.8 5.8 0 1 0 1.7-4.1"/><path d="M3 3.4v3.2h3.2"/></svg><span>${escapeHtml(t('logicReset'))}</span></button>
+    <button type="button" class="lg-tool" data-act="source"><svg viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 2.2h6.5L14 4.7v11.1H5z"/><path d="M11.5 2.2v2.5H14"/><path d="M7 8h5M7 10.5h5M7 13h3"/></svg><span>${escapeHtml(t('markdown'))}</span></button>
+    <span class="lg-bar-sep"></span>
+    <div class="lg-zoom">
+      <button type="button" data-zoom="out" title="${escapeHtml(t('zoomOut'))}">−</button>
+      <span class="lg-pct" title="${escapeHtml(t('logicPanHint'))}">100%</span>
+      <button type="button" data-zoom="fit" title="${escapeHtml(t('fit'))}">${escapeHtml(t('logicFit'))}</button>
+      <button type="button" data-zoom="in" title="${escapeHtml(t('zoomIn'))}">+</button>
+    </div>
   </div>
   <span class="lg-count"></span>
-  <span class="lg-flex"></span>
-  <div class="lg-tools">
-    <button type="button" data-act="fold">${escapeHtml(t('logicFoldAll'))}</button>
-    <button type="button" data-act="source">${escapeHtml(t('markdown'))}</button>
-    <button type="button" data-zoom="out" title="${escapeHtml(t('zoomOut'))}">−</button>
-    <span class="lg-pct" title="${escapeHtml(t('logicPanHint'))}">100%</span>
-    <button type="button" data-zoom="fit" title="${escapeHtml(t('fit'))}">${escapeHtml(t('logicFit'))}</button>
-    <button type="button" data-zoom="in" title="${escapeHtml(t('zoomIn'))}">+</button>
-  </div>
 </div>
 <div class="lg-stage">
   <div class="lg-world">
@@ -247,13 +259,16 @@ export class LogicView {
   private localize() {
     const set = (sel: string, key: string) => {
       const el = this.top.querySelector<HTMLElement>(sel);
-      if (el) el.textContent = t(key);
+      if (!el) return;
+      const label = el.matches('span') ? el : el.querySelector<HTMLElement>('span');
+      (label ?? el).textContent = t(key);
     };
     set('[data-mode="ours"]', 'logicOurs');
     set('[data-mode="baseline"]', 'logicBaseline');
     set('.lg-check span', 'logicShowBaseline');
     set('[data-zoom="fit"]', 'logicFit');
     set('[data-act="source"]', 'markdown');
+    set('[data-act="reset"]', 'logicReset');
     set('[data-textmode="select"]', 'logicSelectMode');
     set('[data-textmode="edit"]', 'logicEditMode');
     const sel = this.top.querySelector<HTMLElement>('[data-textmode="select"]');
@@ -397,13 +412,18 @@ export class LogicView {
     this.top.querySelectorAll<HTMLElement>('[data-mode]').forEach(b => b.classList.toggle('on', b.dataset.mode === this.mode));
     this.check.checked = this.mode === 'ours' && this.showBaseline;
     this.check.disabled = this.mode === 'baseline';
+    const checkBtn = this.check.closest<HTMLElement>('.lg-check');
+    checkBtn?.classList.toggle('on', this.check.checked);
+    checkBtn?.classList.toggle('disabled', this.check.disabled);
     if (!this.doc) return;
     const nodes = this.foldable();
     const allFolded = nodes.length > 0 && nodes.every(n => this.folded.has(n.id));
     const foldBtn = this.top.querySelector<HTMLElement>('[data-act="fold"]');
     if (foldBtn) {
       const label = t(allFolded ? 'logicExpandAll' : 'logicFoldAll');
-      foldBtn.textContent = label;
+      const span = foldBtn.querySelector<HTMLElement>('span');
+      if (span) span.textContent = label;
+      else foldBtn.textContent = label;
       foldBtn.title = label;
       foldBtn.classList.toggle('on', allFolded);
     }
@@ -432,7 +452,7 @@ export class LogicView {
     s.setProperty('--lg-lane-border', dark ? 'rgba(255,255,255,.13)' : 'rgba(17,24,39,.10)');
     s.setProperty('--lg-card', dark ? '#2f343f' : '#ffffff');
     s.setProperty('--lg-border', dark ? 'rgba(255,255,255,.17)' : 'rgba(17,24,39,.12)');
-    s.setProperty('--lg-baseline-bg', dark ? 'rgba(255,255,255,.035)' : 'transparent');
+    s.setProperty('--lg-baseline-bg', dark ? '#2b303a' : '#fafbfc');
     s.setProperty('--lg-muted', dark ? '#b8bfcc' : '#5b6472');
     // The chain arrows are drawn in the colour of the lane they lead into, so
     // the SVG markers need the resolved value rather than the CSS variable.
@@ -629,7 +649,23 @@ export class LogicView {
       `${body ? `<div class="lg-text">${renderInline(body)}</div>` : ''}` +
       `${src}${badge}`;
     this.nodesEl.appendChild(el);
-    const ln: LayoutNode = { n, el, w: el.offsetWidth, h: el.offsetHeight, x: 0, y: 0, sub: 0, inner: 0, absX: 0, absY: 0, dir: 1, children: [] };
+    const off = this.nodeOffsets.get(n.id);
+    const ln: LayoutNode = {
+      n,
+      el,
+      w: el.offsetWidth,
+      h: el.offsetHeight,
+      x: 0,
+      y: 0,
+      sub: 0,
+      inner: 0,
+      absX: 0,
+      absY: 0,
+      ox: off?.x ?? 0,
+      oy: off?.y ?? 0,
+      dir: 1,
+      children: [],
+    };
     ln.children = kids.map(c => this.buildNode(c, depth + 1));
     this.layoutNodes.set(n.id, ln);
     return ln;
@@ -651,8 +687,8 @@ export class LogicView {
     ln.el.classList.toggle('rtl', dir < 0);
     ln.x = x;
     ln.y = top + (ln.sub - ln.h) / 2;
-    ln.absX = x;
-    ln.absY = ln.y;
+    ln.absX = x + ln.ox;
+    ln.absY = ln.y + ln.oy;
     if (!ln.children.length) return;
     let cy = top + (ln.sub - ln.inner) / 2;
     for (const c of ln.children) {
@@ -665,8 +701,12 @@ export class LogicView {
   }
 
   private paint(ln: LayoutNode) {
-    ln.el.style.transform = `translate(${Math.round(ln.absX)}px,${Math.round(ln.absY)}px)`;
+    this.paintNode(ln);
     for (const c of ln.children) this.paint(c);
+  }
+
+  private paintNode(ln: LayoutNode) {
+    ln.el.style.transform = `translate(${Math.round(ln.absX)}px,${Math.round(ln.absY)}px)`;
   }
 
   // ---------------------------------------------------------------- edges
@@ -910,10 +950,11 @@ export class LogicView {
     const r = this.stage.getBoundingClientRect();
     if (!r.width || !r.height) return false;
     const pad = 44;
-    const s = Math.min((r.width - pad * 2) / this.worldW, (r.height - pad * 2) / this.worldH, 1);
+    const top = 74;
+    const s = Math.min((r.width - pad * 2) / this.worldW, (r.height - top - pad) / this.worldH, 1);
     this.view.s = Math.min(MAX_SCALE, Math.max(MIN_SCALE, s));
     this.view.x = (r.width - this.worldW * this.view.s) / 2;
-    this.view.y = (r.height - this.worldH * this.view.s) / 2;
+    this.view.y = top + (r.height - top - this.worldH * this.view.s) / 2;
     this.applyView();
     return true;
   }
@@ -928,6 +969,14 @@ export class LogicView {
       const src = (e.target as HTMLElement).closest<HTMLElement>('[data-act="source"]');
       if (src) {
         this.host.openSource();
+        return;
+      }
+      const reset = (e.target as HTMLElement).closest<HTMLElement>('[data-act="reset"]');
+      if (reset) {
+        this.nodeOffsets.clear();
+        this.selected = null;
+        this.layout();
+        this.fit();
         return;
       }
       const b = (e.target as HTMLElement).closest<HTMLElement>('[data-mode]');
@@ -961,14 +1010,11 @@ export class LogicView {
       'wheel',
       e => {
         e.preventDefault();
-        const step = e.deltaMode === 1 ? 18 : e.deltaMode === 2 ? this.stage.clientHeight : 1;
-        if (e.ctrlKey || e.metaKey) {
-          this.zoomAt(e.clientX, e.clientY, this.view.s * (e.deltaY < 0 ? 1.08 : 1 / 1.08));
-        } else {
-          this.view.x -= e.deltaX * step;
-          this.view.y -= e.deltaY * step;
-          this.applyView();
-        }
+        // The wheel is the zoom: panning is the middle mouse button, so a
+        // two-finger scroll or a wheel notch should not also move the canvas.
+        const unit = e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? this.stage.clientHeight : 1;
+        const factor = Math.exp(-e.deltaY * unit * 0.0018);
+        this.zoomAt(e.clientX, e.clientY, this.view.s * factor);
       },
       { passive: false },
     );
@@ -994,7 +1040,7 @@ export class LogicView {
     });
 
     this.stage.addEventListener('mousedown', e => {
-      if (e.button !== 0 && e.button !== 1) return;
+      if (e.button !== 1) return;
       const t = e.target as HTMLElement;
       if (t.closest('.lg-node') || t.closest('.lg-grip') || t.closest('button')) return;
       this.panning = { sx: e.clientX, sy: e.clientY, vx: this.view.x, vy: this.view.y, moved: false };
@@ -1007,6 +1053,21 @@ export class LogicView {
         const next = r.start + (e.clientX - r.sx) / this.view.s / r.levels;
         if (r.target === 'root') this.setRootW(next);
         else this.setCardW(next);
+        return;
+      }
+      const d = this.dragging;
+      if (d) {
+        const dx = (e.clientX - d.sx) / this.view.s;
+        const dy = (e.clientY - d.sy) / this.view.s;
+        if (!d.moved && Math.abs(dx) + Math.abs(dy) < 2) return;
+        d.moved = true;
+        d.ln.ox = d.ox + dx;
+        d.ln.oy = d.oy + dy;
+        d.ln.absX = d.ln.x + d.ln.ox;
+        d.ln.absY = d.ln.y + d.ln.oy;
+        this.nodeOffsets.set(d.ln.n.id, { x: d.ln.ox, y: d.ln.oy });
+        this.paintNode(d.ln);
+        this.drawEdges();
         return;
       }
       const g = this.panning;
@@ -1028,6 +1089,12 @@ export class LogicView {
     window.addEventListener('blur', () => void endResize());
     window.addEventListener('mouseup', () => {
       if (endResize()) return;
+      if (this.dragging) {
+        this.suppressClick = this.dragging.moved;
+        this.dragging = null;
+        this.el.classList.remove('dragging-node');
+        return;
+      }
       const g = this.panning;
       if (!g) return;
       this.panning = null;
@@ -1038,7 +1105,24 @@ export class LogicView {
       }
     });
 
+    this.nodesEl.addEventListener('mousedown', e => {
+      if (e.button !== 0 || this.textMode === 'edit') return;
+      const t = e.target as HTMLElement;
+      if (t.closest('button') || t.closest('.lg-grip')) return;
+      const nodeEl = t.closest<HTMLElement>('.lg-node');
+      if (!nodeEl) return;
+      const ln = this.layoutNodes.get(nodeEl.dataset.id!);
+      if (!ln) return;
+      e.preventDefault();
+      this.dragging = { ln, sx: e.clientX, sy: e.clientY, ox: ln.ox, oy: ln.oy, moved: false };
+      this.el.classList.add('dragging-node');
+    });
+
     this.nodesEl.addEventListener('click', e => {
+      if (this.suppressClick) {
+        this.suppressClick = false;
+        return;
+      }
       const t = e.target as HTMLElement;
       const src = t.closest<HTMLElement>('[data-src-node]');
       if (src) {

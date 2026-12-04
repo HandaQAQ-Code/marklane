@@ -2199,107 +2199,143 @@ button {
   display: none !important;
 }
 
+/* Floating command bar: icon over label in one rounded capsule, the same
+   language as the mind map's toolbar. It sits over the canvas, so Fit reserves
+   the top 74 px for it. */
 .lg-top {
-  flex: 0 0 auto;
+  position: absolute;
+  top: 12px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 6;
   display: flex;
   align-items: center;
-  gap: 12px;
-  height: 50px;
-  padding: 0 16px;
-  border-bottom: 1px solid var(--ui-border);
-  background: var(--ui-bg);
+  gap: 10px;
+  height: auto;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  pointer-events: none;
 }
 
-.lg-seg {
-  display: inline-flex;
-  padding: 3px;
+.lg-bar {
+  display: flex;
+  align-items: center;
+  gap: 1px;
+  padding: 5px;
+  border: 1px solid var(--lg-border, var(--ui-border));
+  border-radius: 14px;
+  background: var(--lg-card);
+  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.16);
+  pointer-events: auto;
+}
+
+.lg-tool {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 3px;
+  min-width: 54px;
+  padding: 6px 7px;
+  border: 0;
   border-radius: 9px;
-  background: var(--ui-hover);
+  background: transparent;
+  color: var(--ui-muted);
+  font-size: 10.5px;
+  line-height: 1.2;
+  white-space: nowrap;
+  cursor: pointer;
 }
 
-.lg-seg button {
-  height: 28px;
-  padding: 0 13px;
+.lg-tool svg {
+  width: 18px;
+  height: 18px;
+}
+
+.lg-tool:hover {
+  background: var(--ui-hover);
+  color: var(--ui-fg);
+}
+
+.lg-tool.on {
+  background: var(--lg-accent-soft);
+  color: var(--lg-accent);
+}
+
+.lg-tool.disabled {
+  opacity: 0.38;
+  pointer-events: none;
+}
+
+.lg-check {
+  position: relative;
+}
+
+.lg-check input {
+  position: absolute;
+  width: 0;
+  height: 0;
+  opacity: 0;
+  pointer-events: none;
+}
+
+.lg-bar-sep {
+  width: 1px;
+  height: 30px;
+  margin: 0 4px;
+  background: var(--lg-border, var(--ui-border));
+}
+
+.lg-count {
+  position: absolute;
+  left: 50%;
+  top: calc(100% + 5px);
+  transform: translateX(-50%);
+  color: var(--ui-muted);
+  font-size: 10.5px;
+  white-space: nowrap;
+  text-shadow: 0 1px 2px var(--lg-lane, transparent);
+}
+
+.lg-zoom {
+  display: flex;
+  align-items: center;
+  gap: 1px;
+  padding: 0 3px;
+}
+
+.lg-zoom button {
+  min-width: 26px;
+  height: 26px;
+  padding: 0 6px;
   border: 0;
   border-radius: 7px;
   background: transparent;
   color: var(--ui-muted);
-  font-size: 12.5px;
-  cursor: pointer;
-  white-space: nowrap;
-}
-
-.lg-seg button:hover {
-  color: var(--ui-fg);
-}
-
-.lg-seg button.on {
-  background: var(--lg-card);
-  color: var(--ui-fg);
-  font-weight: 500;
-  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.1);
-}
-
-.lg-textmode button {
-  padding: 0 10px;
-}
-
-.lg-check {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  font-size: 12px;
-  color: var(--ui-muted);
-  cursor: pointer;
-  white-space: nowrap;
-}
-
-.lg-check input {
-  margin: 0;
-  accent-color: var(--sel);
-}
-
-.lg-check input:disabled + span {
-  opacity: 0.45;
-}
-
-.lg-count {
-  font-size: 11.5px;
-  color: var(--ui-muted);
-  white-space: nowrap;
-}
-
-.lg-flex {
-  flex: 1;
-}
-
-.lg-tools {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-}
-
-.lg-tools button {
-  min-width: 28px;
-  height: 28px;
-  padding: 0 9px;
-  border: 1px solid var(--ui-border);
-  border-radius: 7px;
-  background: var(--lg-card);
-  color: var(--ui-fg);
+  font-family: inherit;
   font-size: 13px;
   cursor: pointer;
 }
 
-.lg-tools button:hover {
-  border-color: var(--ui-border-secondary, rgba(0, 0, 0, 0.25));
+.lg-zoom button:hover {
   background: var(--ui-hover);
+  color: var(--ui-fg);
 }
 
-.lg-tools button.on {
-  border-color: var(--lg-accent);
-  background: var(--lg-accent-soft);
-  color: var(--lg-accent);
+.lg-zoom [data-zoom='fit'] {
+  min-width: auto;
+  padding: 0 8px;
+  font-size: 11px;
+  white-space: nowrap;
+}
+
+.lg-pct {
+  min-width: 38px;
+  color: var(--ui-muted);
+  font-size: 10.5px;
+  font-variant-numeric: tabular-nums;
+  text-align: center;
 }
 
 .lg-stage {
@@ -2546,6 +2582,7 @@ button {
   position: absolute;
   left: 0;
   top: 0;
+  cursor: grab;
   padding: 9px 12px 10px;
   border: 1px solid var(--lg-border, var(--ui-border));
   border-radius: 11px;
@@ -2650,6 +2687,15 @@ button {
 #logic.text-edit .lg-text {
   user-select: text;
   -webkit-user-select: text;
+}
+
+#logic.text-edit .lg-node {
+  cursor: text;
+}
+
+#logic.dragging-node,
+#logic.dragging-node * {
+  cursor: grabbing !important;
 }
 
 .lg-node.depth-2 .lg-text,
@@ -2801,8 +2847,12 @@ button {
   .lg-count {
     display: none;
   }
-  .lg-check span {
+  .lg-tool span {
     display: none;
+  }
+  .lg-tool {
+    min-width: 34px;
+    padding: 6px;
   }
 }
 
@@ -2892,12 +2942,4 @@ button {
 
 #logic.spot .lg-chain {
   opacity: 0.32;
-}
-
-.lg-pct {
-  min-width: 38px;
-  color: var(--ui-muted);
-  font-size: 11.5px;
-  font-variant-numeric: tabular-nums;
-  text-align: center;
 }

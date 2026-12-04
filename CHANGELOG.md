@@ -14,6 +14,8 @@
 - **Spotlight:** rest the mouse on any topic, down to a third-level leaf, or click it to trace the whole Problem → Solve → Result chain; unrelated topics and arrows fade to 15%.
 - **Completion:** after `（针对：`, `（解决：`, `（验证：` or `（对应：`, a completion lists every bold anchor in the document and inserts it with its closing parenthesis.
 - The logic view pans, zooms and fits like the map; light and dark themes, English and Simplified Chinese.
+- **Cards can be moved.** Drag any card in the reader to nudge it out of its computed slot; its branch and reference links follow. **Reset layout** in the toolbar puts every card back. The wheel zooms around the cursor, middle-drag pans, and a left drag on empty canvas no longer moves the view.
+- **Floating command bar.** The reader's top bar is now one rounded capsule over the canvas, icon over label, like the mind map's toolbar: Ours / Baseline, show baseline, select / edit, fold all, reset, Markdown, zoom and the node count.
 - **Dark-theme contrast.** Cards used to be darker than the lane they sat on, so the reader read as a grid of holes. Page, lane and card now step up in luminance, cards get their own border, Baseline cards a faint fill and 0.92 text, and thin reference links are stronger. The light theme gets a pale grey lane so white cards separate too.
 - **Anchors without bold.** A topic that starts with `问题 P1` / `子问题 P1.2` / `方案 S1` / `结果 R1` can be referenced by that number; `回应：` joins the trigger words. A topic may answer to both its bold phrase and its number.
 - **Edges carry hierarchy.** A lane-to-lane link is drawn at 2 px, a link between deeper topics at 1.3 px and 45% opacity, so the argument stays readable while the detail recedes.

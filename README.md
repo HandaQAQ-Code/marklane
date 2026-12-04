@@ -142,9 +142,11 @@ The full rules — and a prompt you can hand to an AI — are in [docs/FORMAT.md
   - 【Ours · 新增】67.9
 ```
 
-Reading controls sit in the top bar: **Ours / Baseline**, **Show the original method**, **Select / Edit**, **Fold all** and **Markdown**. A lane header collapses that lane; a topic's circle badge folds its own branch and shows how many topics are hidden; double-clicking a topic folds it too, and resting the mouse on a module lights its whole branch. **Select** keeps every drag a pan by making card text unselectable, **Edit** lets you select and copy it.
+Reading controls sit in a floating capsule over the canvas: **Ours / Baseline**, **Show baseline**, **Select / Edit**, **Fold all**, **Reset layout**, **Markdown** and zoom. A lane header collapses that lane; a topic's circle badge folds its own branch and shows how many topics are hidden; double-clicking a topic folds it too, and resting the mouse on a module lights its whole branch. **Select** keeps card text unselectable, **Edit** lets you select and copy it.
 
-- **Ours / Baseline** at the top switches between the full picture and the paper's original skeleton. In Ours mode, **Show the original method** toggles the Baseline leaves.
+**Drag any card** to move it out of its computed slot — its branch and reference links follow, and **Reset layout** puts every card back. **Middle-drag pans, the wheel zooms**; a left drag on a card moves that card, and a left drag on empty canvas does nothing.
+
+- **Ours / Baseline** switches between the full picture and the paper's original skeleton. In Ours mode, **Show baseline** toggles the Baseline leaves.
 - **− / +** on a lane folds it into one parent card; every causal link in or out of that lane disappears with it.
 - **− / +** on a topic folds its subtree; the badge shows how many topics are hidden.
 - Rest the mouse on a topic, or click it, to trace the whole Problem → Solve → Result chain; everything else dims. `Esc` clears it.
