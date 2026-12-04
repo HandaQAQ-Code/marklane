@@ -2,7 +2,7 @@
   "name": "marklane",
   "displayName": "Marklane — Markdown Mind Map & Logic Lanes",
   "description": "Read a Markdown note as an XMind-style mind map, or as a three-lane Problem → Solve → Result diagram: every 【Baseline】/【Ours】 pair stands side by side and every natural-language reference becomes a causal arrow. The Markdown file stays the source of truth — edits in the diagram are written back to the text.",
-  "version": "0.6.0",
+  "version": "0.7.0",
   "publisher": "handaqaq-code",
   "license": "MIT",
   "repository": {

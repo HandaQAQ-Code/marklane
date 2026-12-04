@@ -232,3 +232,156 @@ test('a reference can hit a numbered or a bold anchor with 回应', () => {
   const from = d.edges.filter(e => e.to === src.id).map(e => d.nodeById.get(e.from)!.numAnchor?.replace('问题 ', ''));
   assert.deepEqual(from.sort(), ['P1', 'P2']);
 });
+
+/* ------------------------------------------------- Baseline diagnosis -- */
+
+const STATUS_DOC = `# Paper
+
+## Problem
+
+- **A** first problem
+
+## Solve
+
+- **M1**（针对：\`A\`）
+  - 【Baseline · 优秀】kept branch
+  - 【Baseline · 待改进】weak branch
+  - 【Baseline】neutral branch
+  - 【Baseline · 瓶颈】another weak one
+
+## Result
+
+- **R1**（验证：\`M1\`）
+  - 【Baseline】61
+`;
+
+test('a Baseline may carry a diagnosis after the dot', () => {
+  const d = logic(STATUS_DOC);
+  const kids = d.lanes[1].nodes[0].children;
+  assert.deepEqual(
+    kids.map(k => [k.role, k.status, k.statusLabel, k.text]),
+    [
+      ['baseline', 'good', '优秀', 'kept branch'],
+      ['baseline', 'weak', '待改进', 'weak branch'],
+      ['baseline', undefined, undefined, 'neutral branch'],
+      ['baseline', 'weak', '瓶颈', 'another weak one'],
+    ],
+  );
+});
+
+test('an Ours written under a Baseline becomes its sibling', () => {
+  const md = `# Paper
+
+## Problem
+
+- **A** problem
+
+## Solve
+
+- **M1**（针对：\`A\`）
+  - 【Baseline · 待改进】old trunk
+    - 【Ours · 替换】new trunk
+      - own child
+
+## Result
+
+- **R1**（验证：\`M1\`）
+  - 【Baseline】61
+`;
+  const d = logic(md);
+  const kids = d.lanes[1].nodes[0].children;
+  assert.deepEqual(
+    kids.map(k => [k.role, k.text]),
+    [
+      ['baseline', 'old trunk'],
+      ['ours', 'new trunk'],
+    ],
+  );
+  assert.deepEqual(kids[1].children.map(c => c.text), ['own child']);
+  assert.equal(kids[1].depth, kids[0].depth);
+});
+
+/* --------------------------------------------- Ref tree and evidence -- */
+
+const REF_DOC = `# Paper
+
+## Problem
+
+- **A** problem
+
+## Solve
+
+- **M1**（针对：\`A\`）
+  - 【Ref】Ref R1 · prior work
+    - 【印证】Liu et al., 2023 · +3.2 mAP
+    - 【佐证】Chen et al., 2024 · robust to blur
+  - 【Baseline · 待改进】C2f trunk
+  - 【Ours · 替换】DCA trunk（回应：\`A\`，替代：\`C2f trunk\`，引入：\`Ref R1\`）
+
+## Result
+
+- **R1**（验证：\`M1\`）
+  - 【Baseline】61
+`;
+
+test('a Ref tree and its evidence cards are roles of their own', () => {
+  const d = logic(REF_DOC);
+  const kids = d.lanes[1].nodes[0].children;
+  const ref = kids.find(k => k.role === 'ref');
+  assert.ok(ref, 'expected a Ref node');
+  assert.equal(ref.numAnchor, 'Ref R1');
+  assert.equal(ref.text, 'Ref R1 · prior work');
+  assert.deepEqual(ref.children.map(c => c.role), ['evidence', 'evidence']);
+  assert.deepEqual(ref.children.map(c => c.text), ['Liu et al., 2023 · +3.2 mAP', 'Chen et al., 2024 · robust to blur']);
+});
+
+test('one parenthesis may hold 回应 / 替代 / 引入 at once', () => {
+  const d = logic(REF_DOC);
+  const ours = d.lanes[1].nodes[0].children.find(k => k.role === 'ours')!;
+  assert.deepEqual(
+    ours.refs.map(r => [r.trigger, r.anchor]),
+    [
+      ['回应', 'A'],
+      ['替代', 'C2f trunk'],
+      ['引入', 'Ref R1'],
+    ],
+  );
+  assert.equal(ours.text, 'DCA trunk', 'the parentheses are gone from the card');
+});
+
+test('替代 becomes an evolution edge, 引入 a plain reference', () => {
+  const d = logic(REF_DOC);
+  const ours = d.lanes[1].nodes[0].children.find(k => k.role === 'ours')!;
+  const baseline = d.lanes[1].nodes[0].children.find(k => k.role === 'baseline')!;
+  const ref = d.lanes[1].nodes[0].children.find(k => k.role === 'ref')!;
+  const evolve = d.edges.filter(e => e.kind === 'evolve');
+  assert.equal(evolve.length, 1);
+  assert.equal(evolve[0].from, baseline.id);
+  assert.equal(evolve[0].to, ours.id);
+  const intro = d.edges.filter(e => e.kind === 'ref' && e.trigger === '引入');
+  assert.equal(intro.length, 1);
+  assert.equal(intro[0].from, ref.id);
+  assert.equal(intro[0].to, ours.id);
+});
+
+test('ordinary parentheses stay in the text', () => {
+  const md = `# Paper
+
+## Problem
+
+- **A** problem（详见第 3 节）
+
+## Solve
+
+- **M1**（针对：\`A\`）
+  - 【Baseline】base（2023）
+
+## Result
+
+- **R1**（验证：\`M1\`）
+  - 【Baseline】61
+`;
+  const d = logic(md);
+  assert.equal(d.lanes[0].nodes[0].text, '**A** problem（详见第 3 节）');
+  assert.equal(d.lanes[1].nodes[0].children[0].text, 'base（2023）');
+});

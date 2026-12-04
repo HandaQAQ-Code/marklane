@@ -72,6 +72,21 @@ const TEXT_MODE_KEY = 'marklane.logicTextMode';
 const MIN_SCALE = 0.08;
 const MAX_SCALE = 2.2;
 
+/** Badge glyphs, drawn rather than typed so they do not change with the emoji font. */
+const GLYPH = {
+  check:
+    `<svg class="lg-ico" viewBox="0 0 12 12" aria-hidden="true"><path d="M2.1 6.3l2.4 2.4 5.3-5.4" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg>`,
+  warn:
+    `<svg class="lg-ico" viewBox="0 0 12 12" aria-hidden="true"><path d="M6 2.1l4.5 7.8H1.5z" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linejoin="round"/>` +
+    `<path d="M6 5.1v2" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linecap="round"/><circle cx="6" cy="8.5" r=".62" fill="currentColor"/></svg>`,
+  book:
+    `<svg class="lg-ico" viewBox="0 0 12 12" aria-hidden="true"><path d="M1.9 2.5h3.2c.7 0 1.2.6 1.2 1.2v5.6c0-.5-.4-.9-.9-.9H1.9z" fill="none" stroke="currentColor" stroke-width="1.1" stroke-linejoin="round"/>` +
+    `<path d="M10.1 2.5H6.9c-.7 0-1.2.6-1.2 1.2v5.6c0-.5.4-.9.9-.9h3.5z" fill="none" stroke="currentColor" stroke-width="1.1" stroke-linejoin="round"/></svg>`,
+  shield:
+    `<svg class="lg-ico" viewBox="0 0 12 12" aria-hidden="true"><path d="M6 1.7l3.7 1.4v2.9c0 2-1.6 3.6-3.7 4.2-2.1-.6-3.7-2.2-3.7-4.2V3.1z" fill="none" stroke="currentColor" stroke-width="1.1" stroke-linejoin="round"/>` +
+    `<path d="M4.2 6l1.3 1.3 2.3-2.5" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round"/></svg>`,
+};
+
 export class LogicView {
   private readonly top: HTMLElement;
   private readonly stage: HTMLElement;
@@ -91,6 +106,9 @@ export class LogicView {
   private selected: string | null = null;
   private hover: string | null = null;
 
+  /** Bumped on every toggle, so a hide that is cancelled mid-fade does nothing. */
+  private baselineFade = 0;
+
   private view = { x: 0, y: 0, s: 1 };
   private worldW = 0;
   private worldH = 0;
@@ -105,6 +123,8 @@ export class LogicView {
   private laneW = new Map<LaneKind, number>();
   private laneH = new Map<LaneKind, number>();
   private laneColor: Record<LaneKind, string> = { problem: '#b45309', solve: '#1d4ed8', result: '#047857' };
+  /** The 待改进 coral, resolved for the SVG marker of an evolution line. */
+  private weakColor = '#d97706';
   private cardW = CARD_W_DEFAULT;
   private rootW = ROOT_W_DEFAULT;
   /** select: text cannot be selected, so a drag always pans. edit: text can be selected. */
@@ -310,7 +330,9 @@ export class LogicView {
     let kids = n.children;
     if (this.mode === 'baseline') kids = kids.filter(c => c.role !== 'ours');
     else if (!this.showBaseline) kids = kids.filter(c => c.role !== 'baseline');
-    const rank = (c: LogicNode) => (c.role === 'baseline' ? 0 : c.role === 'ours' ? 1 : 2);
+    // Baseline above Ours keeps the comparison pair together; a Ref tree hangs at
+    // the bottom, where it reads as supporting material rather than a third arm.
+    const rank = (c: LogicNode) => (c.role === 'baseline' ? 0 : c.role === 'ours' ? 1 : c.role === 'ref' ? 3 : 2);
     return kids
       .map((c, i) => ({ c, i, r: rank(c) }))
       .sort((a, b) => a.r - b.r || a.i - b.i)
@@ -454,6 +476,17 @@ export class LogicView {
     s.setProperty('--lg-border', dark ? 'rgba(255,255,255,.17)' : 'rgba(17,24,39,.12)');
     s.setProperty('--lg-baseline-bg', dark ? '#2b303a' : '#fafbfc');
     s.setProperty('--lg-muted', dark ? '#b8bfcc' : '#5b6472');
+    // Baseline diagnosis: kept (green, solid) versus the bottleneck an Ours
+    // sibling replaces (coral, dashed). Both are pale fills on the card.
+    s.setProperty('--lg-good', dark ? '#5ddc9a' : '#15803d');
+    s.setProperty('--lg-good-soft', dark ? 'rgba(93,220,154,.13)' : '#f1fbf4');
+    s.setProperty('--lg-weak', dark ? '#fda06b' : '#c2410c');
+    s.setProperty('--lg-weak-soft', dark ? 'rgba(253,160,107,.12)' : '#fff7f2');
+    // A Ref tree is literature, not a lane: it gets the reference hue, quieter.
+    s.setProperty('--lg-ref-soft', dark ? 'rgba(180,161,255,.10)' : '#f7f4ff');
+    s.setProperty('--lg-evidence', dark ? '#8ee6d8' : '#0f766e');
+    s.setProperty('--lg-evidence-soft', dark ? 'rgba(142,230,216,.11)' : '#f0fbf9');
+    this.weakColor = dark ? '#fda06b' : '#c2410c';
     // The chain arrows are drawn in the colour of the lane they lead into, so
     // the SVG markers need the resolved value rather than the CSS variable.
     this.laneColor = {
@@ -619,15 +652,32 @@ export class LogicView {
     return y;
   }
 
+  /** The badge above a card's text: Baseline diagnosis, Ours variant, Ref, 印证. */
+  private chipFor(n: LogicNode): string {
+    const badge = (cls: string, icon: string, text: string, tip: string) =>
+      `<span class="lg-chip ${cls}" title="${escapeHtml(tip)}">${icon}<span>${escapeHtml(text)}</span></span>`;
+    if (n.role === 'baseline') {
+      const word = n.statusLabel;
+      if (n.status === 'good') return badge('chip-good', GLYPH.check, word || t('logicKept'), `Baseline · ${word ?? t('logicKept')}`);
+      if (n.status === 'weak') return badge('chip-weak', GLYPH.warn, word || t('logicWeak'), `Baseline · ${word ?? t('logicWeak')}`);
+      return `<span class="lg-chip">Baseline${n.variant ? ` · ${escapeHtml(n.variant)}` : ''}</span>`;
+    }
+    if (n.role === 'ours') return `<span class="lg-chip">Ours${n.variant ? ` · ${escapeHtml(n.variant)}` : ''}</span>`;
+    if (n.role === 'ref') return badge('chip-ref', GLYPH.book, n.variant ? `Ref · ${n.variant}` : 'Ref', t('logicRef'));
+    if (n.role === 'evidence') return badge('chip-evidence', GLYPH.shield, t('logicEvidence'), t('logicEvidenceHint'));
+    return '';
+  }
+
   private buildNode(n: LogicNode, depth = 0): LayoutNode {
     const el = document.createElement('div');
     const kidsAll = this.childrenOf(n);
     const folded = this.folded.has(n.id);
     const kids = folded ? [] : kidsAll;
-    el.className = `lg-node role-${n.role} lane-${n.lane} depth-${Math.min(depth, 3)}${folded ? ' folded' : ''}`;
+    const status = n.role === 'baseline' && n.status ? ` status-${n.status}` : '';
+    el.className = `lg-node role-${n.role} lane-${n.lane} depth-${Math.min(depth, 3)}${folded ? ' folded' : ''}${status}`;
     el.dataset.id = n.id;
     el.style.width = `${this.cardW}px`;
-    const chip = n.role === 'baseline' ? 'Baseline' : n.role === 'ours' ? `Ours${n.variant ? ` · ${n.variant}` : ''}` : '';
+    const chip = this.chipFor(n);
     const badge = kidsAll.length
       ? `<button type="button" class="lg-fold${folded ? ' collapsed' : ''}" data-fold="${n.id}" title="${escapeHtml(
           folded ? t('expand') : t('collapse'),
@@ -660,9 +710,7 @@ export class LogicView {
           .join('')}</span>`
       : '';
     el.innerHTML =
-      `${chip ? `<span class="lg-chip">${escapeHtml(chip)}</span>` : ''}` +
-      `${body ? `<div class="lg-text">${renderInline(body)}</div>` : ''}` +
-      `${src}${badge}`;
+      `${chip}` + `${body ? `<div class="lg-text">${renderInline(body)}</div>` : ''}` + `${src}${badge}`;
     this.nodesEl.appendChild(el);
     const off = this.nodeOffsets.get(n.id);
     const ln: LayoutNode = {
@@ -752,6 +800,7 @@ export class LogicView {
       marker('lg-chain-problem', this.laneColor.problem, 8.5) +
       marker('lg-chain-solve', this.laneColor.solve, 8.5) +
       marker('lg-chain-result', this.laneColor.result, 8.5) +
+      marker('lg-evolve', this.weakColor, 7) +
       `</defs>`;
     const parts: string[] = [];
     // The lanes are a progression, not siblings: This Paper → Problem → Solve →
@@ -806,10 +855,12 @@ export class LogicView {
     const groups = new Map<string, { a: LayoutNode; b: LayoutNode; edges: LogicEdge[] }>();
     for (const e of doc.edges) {
       if (this.collapsedLanes.has(e.fromLane) || this.collapsedLanes.has(e.toLane)) continue;
-      const a = this.visibleNode(e.from);
-      const b = this.visibleNode(e.to);
+      // An evolution line joins two cards that must both be on screen: when the
+      // Baseline is hidden its card is gone, and the line goes with it.
+      const a = e.kind === 'evolve' ? (this.layoutNodes.get(e.from) ?? null) : this.visibleNode(e.from);
+      const b = e.kind === 'evolve' ? (this.layoutNodes.get(e.to) ?? null) : this.visibleNode(e.to);
       if (!a || !b || a === b) continue;
-      const key = `${a.n.id}->${b.n.id}`;
+      const key = `${e.kind}:${a.n.id}->${b.n.id}`;
       const g = groups.get(key);
       if (g) g.edges.push(e);
       else groups.set(key, { a, b, edges: [e] });
@@ -818,6 +869,19 @@ export class LogicView {
     for (const g of groups.values()) {
       const { a, b } = g;
       drawn.push(g.edges.map(e => e.id));
+      const tip = g.edges.map(e => `${e.trigger} · ${e.anchor}`).join('\n');
+      if (g.edges[0].kind === 'evolve') {
+        // A replacement is vertical: the weak Baseline sits directly above the
+        // Ours that takes its place, so the line is a short dashed descent.
+        const x1 = a.absX + a.w / 2;
+        const y1 = a.absY + a.h;
+        const x2 = b.absX + b.w / 2;
+        const y2 = b.absY;
+        const mid = (y1 + y2) / 2;
+        const d = `M${x1.toFixed(1)},${y1.toFixed(1)} C${x1.toFixed(1)},${mid.toFixed(1)} ${x2.toFixed(1)},${mid.toFixed(1)} ${x2.toFixed(1)},${y2.toFixed(1)}`;
+        parts.push(`<path class="lg-edge evolve" data-edge="${g.edges[0].id}" d="${d}" marker-end="url(#lg-evolve)"><title>${escapeHtml(tip)}</title></path>`);
+        continue;
+      }
       // A reference is a link, not a flow: no arrowhead. Which edge it leaves and
       // enters depends on where the two cards are, so a left-growing Solve child
       // is still met on its near side instead of being crossed.
@@ -832,7 +896,6 @@ export class LogicView {
       const c2 = x2 - bend * sign;
       const d = `M${x1.toFixed(1)},${y1.toFixed(1)} C${c1.toFixed(1)},${y1.toFixed(1)} ${c2.toFixed(1)},${y2.toFixed(1)} ${x2.toFixed(1)},${y2.toFixed(1)}`;
       const tier = a.n.depth === 0 && b.n.depth === 0 ? 'macro' : 'micro';
-      const tip = g.edges.map(e => `${e.trigger} · ${e.anchor}`).join('\n');
       parts.push(`<path class="lg-edge ${tier}" data-edge="${g.edges[0].id}" d="${d}"><title>${escapeHtml(tip)}</title></path>`);
     }
     this.edgesEl.innerHTML = defs + parts.join('');
@@ -974,6 +1037,33 @@ export class LogicView {
     return true;
   }
 
+  /**
+   * Show or hide every Baseline card, with its evolution lines.
+   *
+   * Hiding fades the cards out first and re-lays out after the transition, so
+   * the switch reads as the old method leaving rather than as a jump cut; showing
+   * fades the rebuilt cards in.
+   */
+  private setShowBaseline(next: boolean) {
+    const seq = ++this.baselineFade;
+    this.el.classList.remove('hiding-baseline');
+    if (next === this.showBaseline) return;
+    if (!next) {
+      this.el.classList.add('hiding-baseline');
+      window.setTimeout(() => {
+        if (seq !== this.baselineFade) return;
+        this.showBaseline = false;
+        this.layout();
+        this.fit();
+        this.el.classList.remove('hiding-baseline');
+      }, 160);
+      return;
+    }
+    this.showBaseline = true;
+    this.layout();
+    this.fit();
+  }
+
   private bind() {
     this.top.addEventListener('click', e => {
       const fold = (e.target as HTMLElement).closest<HTMLElement>('[data-act="fold"]');
@@ -1016,9 +1106,7 @@ export class LogicView {
       else this.fit();
     });
     this.check.addEventListener('change', () => {
-      this.showBaseline = this.check.checked;
-      this.layout();
-      this.fit();
+      this.setShowBaseline(this.check.checked);
     });
 
     this.stage.addEventListener(

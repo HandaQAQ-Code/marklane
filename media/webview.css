@@ -2643,6 +2643,44 @@ button {
   background: var(--lane-soft);
 }
 
+/* Baseline diagnosis. A kept baseline is a solid green card, the bottleneck an
+   Ours sibling replaces is dashed coral — the same grammar as the badges. */
+.lg-node.role-baseline.status-good {
+  border-style: solid;
+  border-color: var(--lg-good);
+  background: var(--lg-good-soft);
+}
+
+.lg-node.role-baseline.status-weak {
+  border-style: dashed;
+  border-color: var(--lg-weak);
+  background: var(--lg-weak-soft);
+}
+
+/* A Ref tree is literature: quieter than a lane, hung off the module it feeds. */
+.lg-node.role-ref {
+  border-color: var(--lg-ref);
+  border-left-width: 3px;
+  background: var(--lg-ref-soft);
+}
+
+.lg-node.role-evidence {
+  border-color: var(--lg-evidence);
+  border-left-width: 3px;
+  background: var(--lg-evidence-soft);
+}
+
+.lg-node.role-evidence .lg-text {
+  font-size: 12.5px;
+}
+
+/* Hiding the Baseline: the old method and its evolution lines leave together. */
+#logic.hiding-baseline .lg-node.role-baseline,
+#logic.hiding-baseline .lg-edge.evolve {
+  opacity: 0 !important;
+  transition: opacity 0.15s ease;
+}
+
 .lg-node:hover {
   border-color: var(--lg-accent);
 }
@@ -2657,7 +2695,9 @@ button {
 }
 
 .lg-chip {
-  display: inline-block;
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
   margin-bottom: 5px;
   padding: 1px 6px;
   border-radius: 999px;
@@ -2668,6 +2708,42 @@ button {
   letter-spacing: 0.04em;
   line-height: 1.6;
   white-space: nowrap;
+}
+
+.lg-ico {
+  width: 10px;
+  height: 10px;
+  flex: 0 0 auto;
+}
+
+/* Diagnosis badges: `✓ 优秀/沿用` solid green, `⚠ 待改进` dashed coral. */
+.lg-chip.chip-good,
+.lg-chip.chip-weak,
+.lg-chip.chip-ref,
+.lg-chip.chip-evidence {
+  background: transparent;
+  border: 1px solid currentColor;
+}
+
+.lg-chip.chip-good {
+  color: var(--lg-good);
+  background: var(--lg-good-soft);
+}
+
+.lg-chip.chip-weak {
+  color: var(--lg-weak);
+  border-style: dashed;
+  background: var(--lg-weak-soft);
+}
+
+.lg-chip.chip-ref {
+  color: var(--lg-ref);
+  background: var(--lg-ref-soft);
+}
+
+.lg-chip.chip-evidence {
+  color: var(--lg-evidence);
+  background: var(--lg-evidence-soft);
 }
 
 .lg-node.role-ours .lg-chip {
@@ -2849,6 +2925,23 @@ button {
 
 .lg-edge.dim {
   opacity: 0.1;
+}
+
+/* 替代: a weak Baseline handing over to its Ours sibling. Dotted, thin and
+   coral — quieter than a reference, and gone the moment the Baseline is hidden. */
+.lg-edge.evolve {
+  stroke: var(--lg-weak);
+  stroke-width: 1.2;
+  stroke-dasharray: 1.5 4;
+  stroke-linecap: round;
+  opacity: 0.75;
+}
+
+.lg-edge.evolve.lit {
+  stroke: var(--lg-weak);
+  stroke-width: 1.9;
+  stroke-dasharray: 1.5 3.5;
+  opacity: 1;
 }
 
 @media (max-width: 920px) {

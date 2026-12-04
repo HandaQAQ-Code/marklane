@@ -1,6 +1,14 @@
 # Changelog
 
+## 0.7.0
+
+- **Baseline diagnosis.** `【Baseline · 优秀】` / `【Baseline · 沿用】` now renders as a solid green card with a `✓ 优秀` badge: the part of the old method that is kept. `【Baseline · 待改进】` / `【Baseline · 瓶颈】` renders dashed coral with a `⚠ 待改进` badge: the bottleneck a new architecture has to answer. Plain `【Baseline】` keeps the neutral comparison box, and the badge repeats the writer's own word instead of forcing a fixed vocabulary.
+- **`【Ref】` prior-work trees and `【印证】` evidence cards.** A `【Ref】` subtree is drawn as a literature rail — book badge, quieter background, its own lane position — and every `【印证】` / `【佐证】` child becomes a shield-badged evidence card, one paper per card, so several papers can back the same method. A Ref tree is not a Baseline: it stays on screen when the old method is hidden.
+- **`替代：` and the evolution arrow.** A leaf can now say what it replaces and what backs it up in one parenthesis: ``（回应：`A`，替代：`旧模块`，引入：`Ref R1`）``. The replaced Baseline and the Ours get a light dotted coral arrow between them; hiding the Baseline fades the old cards and the arrow out together, leaving the new architecture plus its evidence. One parenthesis now parses several `key：anchor` pairs instead of treating the rest as more anchors of the first trigger.
+- **Ours breaks out of the Baseline.** An `【Ours】` written *under* a `【Baseline】` is hoisted to sibling level while parsing, so it keeps its whole subtree and survives hiding the baseline — the old parenting no longer buries the replacement.
+
 ## 0.6.0
+
 
 - **A reader of its own, split beside the diagram.** A page chip now opens Marklane's built-in PDF reader in the next column instead of handing the file to another extension: PDF.js runs in the panel (`media/pdfviewer.js`, bundled from `pdfjs-dist`), so the diagram stays visible on the left while the paper scrolls on the right. The panel is reused — clicking chip after chip retargets it rather than stacking one tab per page — and it opens with `preserveFocus`, so the map keeps the keyboard.
 - **Line-accurate provenance.** `#page=4&search=cross-modal%20alignment` no longer stops at the page: the reader reads the text layer, matches the quote after folding away spacing, ligatures, punctuation and the hyphens PDF.js leaves in broken words, then scrolls to the sentence and underlines just its characters — not the whole line, which is what PDF.js reports as one run. `&pos=62` now scrolls inside the page instead of stopping at the top of it.
