@@ -11,3 +11,7 @@ media/webview.js.map
 dev/_profile-*/
 dev/_shot*.mjs
 dev/_*.png
+media/pdfviewer.js
+media/pdfviewer.js.map
+dev/_csp-server.mjs
+dev/_e2e/

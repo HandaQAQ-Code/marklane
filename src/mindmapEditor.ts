@@ -7,6 +7,7 @@ import { SpellService } from './spellService';
 import { AiError, aiInfo, askAI, setApiKey, type AiRun } from './ai';
 import { AI_SYSTEM } from './shared/ai';
 import { isPdfHref, parsePdfHref, pdfFragment } from './shared/pdfRef';
+import { PdfReader } from './pdfPanel';
 
 export const VIEW_TYPES = ['marklane.editor', 'marklane.editor.default'] as const;
 /** The Ask AI panel's width, the same in every map. */
@@ -38,6 +39,8 @@ export class MindmapEditorProvider implements vscode.CustomTextEditorProvider {
   /** Document shown in the most recently focused mind map. */
   public activeDocument: vscode.TextDocument | undefined;
   readonly spell: SpellService;
+  /** One PDF reader shared by every open diagram. */
+  readonly pdf: PdfReader;
 
   static register(context: vscode.ExtensionContext): { provider: MindmapEditorProvider; disposable: vscode.Disposable } {
     const provider = new MindmapEditorProvider(context);
@@ -48,6 +51,7 @@ export class MindmapEditorProvider implements vscode.CustomTextEditorProvider {
           supportsMultipleEditorsPerDocument: true,
         }),
       ),
+      provider.pdf,
     );
     return { provider, disposable };
   }
@@ -58,6 +62,7 @@ export class MindmapEditorProvider implements vscode.CustomTextEditorProvider {
 
   constructor(private readonly context: vscode.ExtensionContext) {
     this.spell = new SpellService(vscode.Uri.joinPath(context.extensionUri, 'dist', 'dict'));
+    this.pdf = new PdfReader(context);
   }
 
   async resolveCustomTextEditor(document: vscode.TextDocument, panel: vscode.WebviewPanel): Promise<void> {
@@ -378,14 +383,17 @@ class EditorSession {
   }
 
   /**
-   * Open a PDF at its page. A PDF editor can take the column beside the note;
-   * without one, the system reader gets the fragment (Chrome, Edge and Acrobat
-   * all honour `#page=` and `#search=`), which is the only place the fragment
-   * is not dropped on the floor.
+   * Open a PDF at its page.
+   *
+   * By default Marklane reads it itself, in a panel beside the diagram: only our
+   * own viewer can scroll to the line a quote was copied from, and it needs no
+   * other PDF extension. `marklane.pdf.viewer` hands the file to an installed
+   * PDF editor or to the system reader instead.
    */
   private async openPdf(m: { href: string; page?: number; search?: string; pos?: number }) {
     const frag = pdfFragment(m);
     let target: vscode.Uri;
+    let local: vscode.Uri | undefined;
     if (/^https?:/i.test(m.href)) {
       target = vscode.Uri.parse(m.href).with({ fragment: frag });
     } else {
@@ -400,15 +408,23 @@ class EditorSession {
         );
         return;
       }
+      local = uri;
       target = frag ? uri.with({ fragment: frag }) : uri;
     }
+
+    const mode = vscode.workspace.getConfiguration('marklane').get<string>('pdf.viewer', 'panel');
+    if (mode === 'panel' && local) {
+      this.provider.pdf.show({ uri: local, page: m.page, search: m.search, pos: m.pos });
+      return;
+    }
+
     // A double-click sends two clicks; opening twice litters the editor with tabs.
     const key = target.toString();
     const now = Date.now();
     if (this.lastPdf?.key === key && now - this.lastPdf.at < 900) return;
     this.lastPdf = { key, at: now };
 
-    if (this.hasPdfEditor() || target.scheme !== 'file') {
+    if (mode !== 'external' && (this.hasPdfEditor() || target.scheme !== 'file')) {
       // A preview tab replaces the previous one, so paging through the paper does
       // not pile up one PDF editor per page in the same column.
       await vscode.commands.executeCommand('vscode.open', target, {

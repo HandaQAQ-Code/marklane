@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.6.0
+
+- **A reader of its own, split beside the diagram.** A page chip now opens Marklane's built-in PDF reader in the next column instead of handing the file to another extension: PDF.js runs in the panel (`media/pdfviewer.js`, bundled from `pdfjs-dist`), so the diagram stays visible on the left while the paper scrolls on the right. The panel is reused — clicking chip after chip retargets it rather than stacking one tab per page — and it opens with `preserveFocus`, so the map keeps the keyboard.
+- **Line-accurate provenance.** `#page=4&search=cross-modal%20alignment` no longer stops at the page: the reader reads the text layer, matches the quote after folding away spacing, ligatures, punctuation and the hyphens PDF.js leaves in broken words, then scrolls to the sentence and underlines just its characters — not the whole line, which is what PDF.js reports as one run. `&pos=62` now scrolls inside the page instead of stopping at the top of it.
+- **Reader controls.** Page stepper, `⌘/Ctrl`-wheel or `−`/`+` zoom, fit-width, `◐` to invert the paper for a dark room, and `↗` to hand the file to the editor's PDF app for the tools the panel does not have.
+- **`marklane.pdf.viewer`** — `panel` (default), `editor` (an installed PDF extension, in the column beside the note) or `external` (the system app). The old behaviour is one setting away, and the `editor` / `external` path is unchanged, deduplication included.
+
 ## 0.5.0
 
 - **Three-lane logic reader.** A file with one H1 and three H2s meaning Problem / Solve / Result now opens as three macro lanes instead of a mind map: the H1 is the **This Paper** entry card at the left, each lane is a left-to-right tree, and anything else falls back to the ordinary mind map. The four cards form one sequence: This Paper feeds Problem, then one arrow per gutter carries the eye to Solve and to Result, so the lanes are steps rather than three children of the root.

@@ -1,0 +1,238 @@
+/* Marklane's PDF reader. Colours come from VS Code's own theme variables. */
+
+:root {
+  color-scheme: light dark;
+}
+
+html,
+body {
+  height: 100%;
+}
+
+body {
+  margin: 0;
+  padding: 0;
+  overflow: hidden;
+  background: var(--vscode-editor-background);
+  color: var(--vscode-foreground);
+  font-family: var(--vscode-font-family, system-ui, sans-serif);
+  font-size: 12px;
+}
+
+/* The webview body gets a single child; the reader lays itself out inside it. */
+#app {
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+
+/* ------------------------------------------------------------------ bar -- */
+
+#bar {
+  flex: 0 0 34px;
+  height: 34px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 0 8px 0 12px;
+  border-bottom: 1px solid var(--vscode-editorWidget-border, rgba(128, 128, 128, 0.22));
+  background: var(--vscode-editorWidget-background, var(--vscode-editor-background));
+  user-select: none;
+}
+
+#name {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  font-weight: 600;
+  opacity: 0.9;
+}
+
+#spacer {
+  flex: 1 1 auto;
+  min-width: 8px;
+}
+
+#tools {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+}
+
+#tools button {
+  height: 24px;
+  min-width: 24px;
+  padding: 0 5px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--vscode-foreground);
+  font: inherit;
+  font-size: 13px;
+  line-height: 22px;
+  cursor: pointer;
+  opacity: 0.85;
+}
+
+#tools button.ico {
+  font-size: 15px;
+  line-height: 20px;
+}
+
+#tools button:hover {
+  background: var(--vscode-toolbar-hoverBackground, rgba(128, 128, 128, 0.2));
+  opacity: 1;
+}
+
+#tools button:active {
+  background: var(--vscode-toolbar-activeBackground, rgba(128, 128, 128, 0.3));
+}
+
+#tools button.on {
+  background: var(--vscode-inputOption-activeBackground, rgba(64, 128, 255, 0.3));
+  color: var(--vscode-inputOption-activeForeground, inherit);
+  opacity: 1;
+}
+
+#pager,
+#zoom {
+  min-width: 46px;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+  opacity: 0.85;
+}
+
+#pager b {
+  font-weight: 600;
+}
+
+.sep {
+  width: 1px;
+  height: 14px;
+  margin: 0 4px;
+  background: var(--vscode-editorWidget-border, rgba(128, 128, 128, 0.3));
+  opacity: 0.7;
+}
+
+/* ---------------------------------------------------------------- pages -- */
+
+#scroller {
+  flex: 1 1 auto;
+  /* Without this a flex item refuses to shrink below its content, and the
+     reader stops scrolling: the pages simply overflow the window. */
+  min-height: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+
+#pages {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 14px;
+  padding: 14px 0 90px;
+}
+
+.page {
+  position: relative;
+  background: #fff;
+  box-shadow: 0 2px 12px rgba(0, 0, 0, 0.28);
+  border-radius: 2px;
+  overflow: hidden;
+  flex: 0 0 auto;
+}
+
+.page canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+.page.flash {
+  animation: page-flash 1.2s ease-out;
+}
+
+@keyframes page-flash {
+  0% {
+    box-shadow: 0 0 0 3px var(--vscode-focusBorder, #4d8dff), 0 2px 12px rgba(0, 0, 0, 0.28);
+  }
+  100% {
+    box-shadow: 0 0 0 0 transparent, 0 2px 12px rgba(0, 0, 0, 0.28);
+  }
+}
+
+.hl {
+  position: absolute;
+  border-radius: 2px;
+  background: rgba(255, 197, 0, 0.34);
+  box-shadow: 0 0 0 1px rgba(255, 168, 0, 0.45);
+  pointer-events: none;
+}
+
+/* Dark room, white paper looks like a lamp in the face; flipping the canvas keeps
+   the paper readable without re-rendering the PDF in another palette. */
+body.invert .page {
+  background: #16181d;
+}
+
+body.invert .page canvas {
+  /* Full inversion turns white paper into #000, which glares next to a #1e1e1e
+     editor; a 0.94 inversion leaves it at #1b1b1b. */
+  filter: invert(0.94) hue-rotate(180deg);
+}
+
+/* Over inverted paper a translucent fill would swallow the white letters, so the
+   dark-room highlight is a tint plus a rule under the line. */
+body.invert .hl {
+  background: rgba(255, 197, 0, 0.14);
+  box-shadow: inset 0 -2px 0 rgba(255, 197, 0, 0.85);
+}
+
+/* ---------------------------------------------------------------- toast -- */
+
+#toast {
+  position: fixed;
+  left: 50%;
+  bottom: 18px;
+  transform: translate(-50%, 8px);
+  max-width: min(560px, 86vw);
+  padding: 7px 14px;
+  border-radius: 8px;
+  background: var(--vscode-notifications-background, #2b2b2b);
+  color: var(--vscode-notifications-foreground, #eee);
+  border: 1px solid var(--vscode-notifications-border, rgba(128, 128, 128, 0.35));
+  box-shadow: 0 6px 24px rgba(0, 0, 0, 0.35);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.18s ease, transform 0.18s ease;
+}
+
+#toast.show {
+  opacity: 1;
+  transform: translate(-50%, 0);
+}
+
+/* ------------------------------------------------------------- scrollbar -- */
+
+#scroller::-webkit-scrollbar {
+  width: 12px;
+  height: 12px;
+}
+
+#scroller::-webkit-scrollbar-thumb {
+  background: var(--vscode-scrollbarSlider-background, rgba(128, 128, 128, 0.4));
+  border: 3px solid transparent;
+  border-radius: 8px;
+  background-clip: padding-box;
+}
+
+#scroller::-webkit-scrollbar-thumb:hover {
+  background: var(--vscode-scrollbarSlider-hoverBackground, rgba(128, 128, 128, 0.6));
+  background-clip: padding-box;
+  border: 3px solid transparent;
+}

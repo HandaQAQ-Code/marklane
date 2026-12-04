@@ -1,0 +1,51 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Sample paper</title>
+<style>
+  @page { size: A4; margin: 20mm; }
+  body { font: 11pt/1.6 Georgia, serif; color: #111; }
+  h1 { font-size: 18pt; margin: 0 0 4mm; }
+  h2 { font-size: 12pt; margin: 8mm 0 2mm; }
+  .meta { color: #555; font-size: 9.5pt; margin-bottom: 8mm; }
+  p { margin: 0 0 3mm; text-align: justify; }
+  .page-break { page-break-before: always; }
+  .zh { font-family: "Microsoft YaHei", sans-serif; }
+</style>
+</head>
+<body>
+<h1>Cross-Modal Alignment for Grounded Vision-Language Pretraining</h1>
+<div class="meta">Anonymous Authors · Under review · 2026</div>
+
+<h2>1 Introduction</h2>
+<p>Vision-language models are typically trained on noisy web image-text pairs. The noise is
+structural rather than incidental: captions describe scenes at a coarser granularity than the
+image regions they accompany, and the supervision signal therefore never binds a phrase to the
+pixels it refers to.</p>
+<p>In this paper we argue that the binding, not the scale of the data, is the bottleneck. We
+introduce a lightweight alignment objective that is applied after contrastive pretraining and
+that requires no region annotations at all.</p>
+
+<div class="page-break"></div>
+<h2>2 Method</h2>
+<p>Our starting point is a standard dual encoder. Given a batch of image-text pairs, we compute
+dense image features and token-level text features, and we use cross-modal alignment to bridge
+the modality gap before the contrastive loss is applied. The alignment head is a two-layer
+transformer with eight heads and a hidden size of 256.</p>
+<p>The head is trained with a symmetric InfoNCE loss at the token level, which we found to be
+more stable than the region-level objective used by prior work. We also add a small entropy
+regulariser so that attention does not collapse onto a single patch.</p>
+<p>Training takes 36 hours on eight A100 GPUs, which is roughly a third of the budget required
+by the region-supervised baseline.</p>
+
+<div class="page-break"></div>
+<h2>3 Results</h2>
+<p>We evaluate on RefCOCO, RefCOCO+ and Flickr30k Entities. The proposed method improves
+Recall@1 by 4.2 points on RefCOCO+ without any region supervision, and the gain persists when
+the backbone is frozen.</p>
+<p class="zh">本文提出一种跨模态对齐方法，在三个数据集上验证了其有效性，并且在没有任何区域标注的情况下仍然获得了稳定的提升。</p>
+<p>Ablations show that both the alignment head and the entropy regulariser contribute, and that
+removing either one costs about two points.</p>
+</body>
+</html>

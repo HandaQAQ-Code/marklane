@@ -2,7 +2,7 @@
   "name": "marklane",
   "displayName": "Marklane — Markdown Mind Map & Logic Lanes",
   "description": "Read a Markdown note as an XMind-style mind map, or as a three-lane Problem → Solve → Result diagram: every 【Baseline】/【Ours】 pair stands side by side and every natural-language reference becomes a causal arrow. The Markdown file stays the source of truth — edits in the diagram are written back to the text.",
-  "version": "0.5.0",
+  "version": "0.6.0",
   "publisher": "handaqaq-code",
   "license": "MIT",
   "repository": {
@@ -187,6 +187,21 @@
           "default": "curve",
           "description": "Branch line style used when the file does not set one."
         },
+        "marklane.pdf.viewer": {
+          "type": "string",
+          "enum": [
+            "panel",
+            "editor",
+            "external"
+          ],
+          "enumDescriptions": [
+            "Marklane's own reader, split beside the diagram: it scrolls to the quoted line and highlights it.",
+            "The PDF editor installed in VS Code, in the column beside the note. Page only, not line.",
+            "The system PDF application."
+          ],
+          "default": "panel",
+          "description": "Where the PDF behind a provenance link opens."
+        },
         "marklane.headingLevels": {
           "type": "number",
           "default": 2,
@@ -297,6 +312,7 @@
     "esbuild": "^0.24.0",
     "highlight.js": "^11.12.0",
     "nspell": "^2.1.5",
+    "pdfjs-dist": "^4.2.67",
     "typescript": "^5.6.3"
   }
 }
