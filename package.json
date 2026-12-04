@@ -2,7 +2,7 @@
   "name": "marklane",
   "displayName": "Marklane — Markdown Mind Map & Logic Lanes",
   "description": "Read a Markdown note as an XMind-style mind map, or as a three-lane Problem → Solve → Result diagram: every 【Baseline】/【Ours】 pair stands side by side and every natural-language reference becomes a causal arrow. The Markdown file stays the source of truth — edits in the diagram are written back to the text.",
-  "version": "0.8.0",
+  "version": "0.9.0",
   "publisher": "handaqaq-code",
   "license": "MIT",
   "repository": {
@@ -103,6 +103,21 @@
       {
         "command": "marklane.forgetApiKey",
         "title": "Forget the Anthropic API Key for Ask AI",
+        "category": "Marklane"
+      },
+      {
+        "command": "marklane.logicMode.read",
+        "title": "Logic Reader: Read Mode",
+        "category": "Marklane"
+      },
+      {
+        "command": "marklane.logicMode.edit",
+        "title": "Logic Reader: Edit Mode (select and annotate text)",
+        "category": "Marklane"
+      },
+      {
+        "command": "marklane.logicMode.toggle",
+        "title": "Logic Reader: Toggle Read / Edit Mode",
         "category": "Marklane"
       }
     ],
@@ -291,7 +306,27 @@
           "markdownDescription": "Path of the Codex command (`codex`). Empty: the VS Code Codex extension's copy, the Codex app's, or the one on the PATH."
         }
       }
-    }
+    },
+    "keybindings": [
+      {
+        "command": "marklane.logicMode.toggle",
+        "key": "ctrl+alt+e",
+        "mac": "cmd+alt+e",
+        "when": "activeCustomEditorId == marklane.editor || activeCustomEditorId == marklane.editor.default"
+      },
+      {
+        "command": "marklane.logicMode.read",
+        "key": "ctrl+alt+r",
+        "mac": "cmd+alt+r",
+        "when": "activeCustomEditorId == marklane.editor || activeCustomEditorId == marklane.editor.default"
+      },
+      {
+        "command": "marklane.logicMode.edit",
+        "key": "ctrl+alt+shift+e",
+        "mac": "cmd+alt+shift+e",
+        "when": "activeCustomEditorId == marklane.editor || activeCustomEditorId == marklane.editor.default"
+      }
+    ]
   },
   "scripts": {
     "build": "node esbuild.mjs",

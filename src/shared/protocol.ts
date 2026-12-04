@@ -48,6 +48,8 @@ export type ToWebview =
   | { type: 'update'; text: string }
   | { type: 'ack'; text: string }
   | { type: 'config'; config: MindConfig }
+  /** A command or shortcut asked the logic reader to change how text behaves. */
+  | { type: 'logicMode'; mode: 'read' | 'edit' | 'toggle' }
   | { type: 'imageReady'; nodeId: string; src: string }
   | { type: 'selectLine'; line: number }
   /** Answer to 'spellCheck': `bad` are the misspelled ones of `words`. */

@@ -52,6 +52,14 @@ export function activate(context: vscode.ExtensionContext) {
       await forgetApiKey();
       vscode.window.showInformationMessage('Marklane: the Anthropic API key for Ask AI has been removed.');
     }),
+    // The reader's text mode: the webview owns the state, the command only nudges it.
+    ...(['read', 'edit', 'toggle'] as const).map(mode =>
+      vscode.commands.registerCommand(`marklane.logicMode.${mode}`, () => {
+        if (!provider.postToActive({ type: 'logicMode', mode })) {
+          void vscode.window.showInformationMessage('Marklane: open a logic-lane note first (Problem / Solve / Result).');
+        }
+      }),
+    ),
     vscode.commands.registerCommand('marklane.newMindMap', async () => {
       const folder = vscode.workspace.workspaceFolders?.[0]?.uri;
       const uri = await vscode.window.showSaveDialog({

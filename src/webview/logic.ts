@@ -100,6 +100,8 @@ export class LogicView {
   private readonly countEl: HTMLElement;
   private readonly check: HTMLInputElement;
   private readonly marqueeEl: HTMLElement;
+  private readonly toastEl: HTMLElement;
+  private toastTimer = 0;
   private readonly noteUi: HTMLElement;
   private readonly noteAdd: HTMLButtonElement;
   private readonly notePop: HTMLElement;
@@ -192,8 +194,8 @@ export class LogicView {
       <input type="checkbox" checked><svg viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M1.8 9S4.5 4.6 9 4.6 16.2 9 16.2 9 13.5 13.4 9 13.4 1.8 9 1.8 9z"/><circle cx="9" cy="9" r="2.1"/></svg><span>${escapeHtml(t('logicShowBaseline'))}</span>
     </label>
     <span class="lg-bar-sep"></span>
-    <button type="button" class="lg-tool" data-textmode="select"><svg viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 2.8l7.6 6.1-3.3.7 1.6 3.9-1.9.8-1.6-3.9L4 12.9z"/></svg><span>${escapeHtml(t('logicSelectMode'))}</span></button>
-    <button type="button" class="lg-tool" data-textmode="edit"><svg viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 13.2l.9-3 7.3-7.3 2.9 2.9-7.3 7.3z"/><path d="M10.4 4l2.9 2.9"/></svg><span>${escapeHtml(t('logicEditMode'))}</span></button>
+    <button type="button" class="lg-tool" data-textmode="select"><svg viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 2.8l7.6 6.1-3.3.7 1.6 3.9-1.9.8-1.6-3.9L4 12.9z"/></svg><span><span class="lg-lbl">${escapeHtml(t('logicSelectMode'))}</span><kbd>R</kbd></span></button>
+    <button type="button" class="lg-tool" data-textmode="edit"><svg viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 13.2l.9-3 7.3-7.3 2.9 2.9-7.3 7.3z"/><path d="M10.4 4l2.9 2.9"/></svg><span><span class="lg-lbl">${escapeHtml(t('logicEditMode'))}</span><kbd>E</kbd></span></button>
     <span class="lg-bar-sep"></span>
     <button type="button" class="lg-tool" data-act="fold"><svg viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 3.6l5 5 5-5"/><path d="M4 14.4l5-5 5 5"/></svg><span>${escapeHtml(t('logicFoldAll'))}</span></button>
     <button type="button" class="lg-tool" data-act="reset"><svg viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3.2 9a5.8 5.8 0 1 0 1.7-4.1"/><path d="M3 3.4v3.2h3.2"/></svg><span>${escapeHtml(t('logicReset'))}</span></button>
@@ -215,6 +217,7 @@ export class LogicView {
     <div class="lg-nodes"></div>
   </div>
   <div class="lg-marquee" hidden></div>
+  <div class="lg-toast" role="status" hidden></div>
 </div>
 <div class="lg-note-ui">
   <button type="button" class="lg-note-add" hidden></button>
@@ -238,6 +241,7 @@ export class LogicView {
     this.countEl = el.querySelector('.lg-count') as HTMLElement;
     this.check = el.querySelector('.lg-check input') as HTMLInputElement;
     this.marqueeEl = el.querySelector('.lg-marquee') as HTMLElement;
+    this.toastEl = el.querySelector('.lg-toast') as HTMLElement;
     this.noteUi = el.querySelector('.lg-note-ui') as HTMLElement;
     this.noteAdd = el.querySelector('.lg-note-add') as HTMLButtonElement;
     this.notePop = el.querySelector('.lg-note-pop') as HTMLElement;
@@ -303,6 +307,17 @@ export class LogicView {
     this.spotlight(best.id);
   }
 
+  /**
+   * True when the key belongs to a field the user is typing into. The map's own
+   * hidden editor counts as nothing: it cannot hold focus while the reader covers
+   * it, and treating it as a field would swallow every shortcut.
+   */
+  private typing(target: EventTarget | null): boolean {
+    const el = target as HTMLElement | null;
+    if (!el || !el.tagName || el.id === 'editor') return false;
+    return el.tagName === 'INPUT' || el.tagName === 'TEXTAREA' || el.isContentEditable === true;
+  }
+
   /** Esc / zoom keys while the logic view is showing. Returns true when handled. */
   key(e: KeyboardEvent, mod: boolean): boolean {
     if (!this.visible) return false;
@@ -327,7 +342,48 @@ export class LogicView {
       this.fit();
       return true;
     }
+    // R reads, E edits. Plain letters, so they work without a modifier; they are
+    // only taken while nothing is being typed into. Tab is left alone: it still
+    // moves focus between the toolbar buttons.
+    if (!mod && !e.ctrlKey && !e.metaKey && !e.altKey && !e.shiftKey && !this.typing(e.target)) {
+      const letter = k.toLowerCase();
+      if (letter === 'r') {
+        this.setMode('read');
+        return true;
+      }
+      if (letter === 'e') {
+        this.setMode('edit');
+        return true;
+      }
+    }
     return false;
+  }
+
+  /**
+   * Switch how text behaves in the reader: `read` pans on drag, `edit` lets the
+   * text be selected (and annotated). Used by the toolbar, the shortcuts and the
+   * commands; a no-op while the reader is hidden.
+   */
+  setMode(mode: 'read' | 'edit' | 'toggle') {
+    if (!this.visible) return;
+    const next = mode === 'toggle' ? (this.textMode === 'edit' ? 'select' : 'edit') : mode === 'edit' ? 'edit' : 'select';
+    this.setTextMode(next);
+    this.flash(t(next === 'edit' ? 'logicEditModeOn' : 'logicReadModeOn'));
+  }
+
+  /** A short word in the middle of the stage, so a shortcut is never silent. */
+  private flash(text: string) {
+    window.clearTimeout(this.toastTimer);
+    this.toastEl.textContent = text;
+    this.toastEl.hidden = false;
+    this.toastEl.classList.remove('show');
+    // Restart the transition: the class has to be absent for one frame.
+    void this.toastEl.offsetWidth;
+    this.toastEl.classList.add('show');
+    this.toastTimer = window.setTimeout(() => {
+      this.toastEl.classList.remove('show');
+      this.toastEl.hidden = true;
+    }, 1300);
   }
 
   // ---------------------------------------------------------------- state
@@ -337,7 +393,8 @@ export class LogicView {
     const set = (sel: string, key: string) => {
       const el = this.top.querySelector<HTMLElement>(sel);
       if (!el) return;
-      const label = el.matches('span') ? el : el.querySelector<HTMLElement>('span');
+      // A label may carry a shortcut hint next to its words; keep the hint.
+      const label = el.querySelector<HTMLElement>('.lg-lbl') ?? (el.matches('span') ? el : el.querySelector<HTMLElement>('span'));
       (label ?? el).textContent = t(key);
     };
     set('[data-mode="ours"]', 'logicOurs');
@@ -470,6 +527,7 @@ export class LogicView {
   /** Select mode also makes a drag on a card pan instead of selecting its text. */
   private setTextMode(mode: 'select' | 'edit') {
     this.closeNoteUi();
+    if (mode !== 'edit') window.getSelection()?.removeAllRanges();
     this.textMode = mode;
     this.applyTextMode();
     try {
@@ -1437,7 +1495,7 @@ export class LogicView {
       }
       const tm = (e.target as HTMLElement).closest<HTMLElement>('[data-textmode]');
       if (tm) {
-        this.setTextMode(tm.dataset.textmode as 'select' | 'edit');
+        this.setMode(tm.dataset.textmode === 'edit' ? 'edit' : 'read');
         return;
       }
       const z = (e.target as HTMLElement).closest<HTMLElement>('[data-zoom]');

@@ -3088,6 +3088,54 @@ button {
   outline-offset: 2px;
 }
 
+/* -------------------------------------------------------- mode shortcuts -- */
+
+/* The shortcut sits next to the word, quiet enough not to read as a label. */
+.lg-tool kbd {
+  margin-left: 4px;
+  padding: 0 3px;
+  border: 1px solid var(--lg-border, var(--ui-border));
+  border-radius: 3px;
+  color: var(--ui-muted);
+  font: inherit;
+  font-size: 9px;
+  line-height: 1.5;
+  opacity: 0.75;
+}
+
+.lg-tool.on kbd {
+  border-color: currentColor;
+  color: inherit;
+  opacity: 0.9;
+}
+
+/* A mode switch is invisible otherwise: the cards look the same either way. */
+.lg-toast {
+  position: absolute;
+  left: 50%;
+  bottom: 26px;
+  z-index: 7;
+  padding: 6px 14px;
+  border: 1px solid var(--lg-border, var(--ui-border));
+  border-radius: 999px;
+  background: var(--lg-card);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.22);
+  color: var(--ui-fg);
+  font-size: 12px;
+  white-space: nowrap;
+  pointer-events: none;
+  opacity: 0;
+  transform: translate(-50%, 8px);
+  transition:
+    opacity 0.16s ease,
+    transform 0.16s ease;
+}
+
+.lg-toast.show {
+  opacity: 1;
+  transform: translate(-50%, 0);
+}
+
 @media (max-width: 920px) {
   .lg-count {
     display: none;

@@ -412,6 +412,9 @@ window.addEventListener('message', (e: MessageEvent<ToWebview>) => {
         }
       }
       break;
+    case 'logicMode':
+      logic.setMode(m.mode);
+      break;
     case 'config':
       S.config = m.config;
       setSpellCheck(m.config.spellCheck !== false);

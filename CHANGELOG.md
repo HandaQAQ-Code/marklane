@@ -1,6 +1,12 @@
 # Changelog
 
+## 0.9.0
+
+- **Read / Edit mode on a keystroke.** `R` switches the logic reader to read mode (a drag pans, text cannot be selected) and `E` to edit mode (text can be selected, copied and annotated); the toolbar buttons now show the letter next to their label. A plain letter is only taken when no modifier is down and nothing is being typed into, so the annotation textarea and the map's own keys are untouched. Each switch flashes a one-line toast, because the two modes look identical otherwise.
+- **The same switch as commands.** `marklane.logicMode.read` / `.edit` / `.toggle` are on `Ctrl/Cmd+Alt+R`, `Ctrl/Cmd+Alt+Shift+E` and `Ctrl/Cmd+Alt+E`, scoped to a Marklane editor, so the mode is reachable when the keyboard is in the PDF panel or a text editor — and rebindable like any other command.
+
 ## 0.8.0
+
 
 - **Annotations on a stretch of text.** In Edit mode, select a phrase inside a card and press **Note**: the words get a highlighter mark with a dotted underline, and the note shows when the mouse rests on them; clicking the mark edits or deletes it. Notes are stored beside the document (workspace state), so the Markdown stays a plain note — at the cost of not travelling with the file.
 - **Box selection and group moves.** Left-dragging the empty canvas used to do nothing; it now draws a dashed box that picks every card it touches. Dragging any picked card moves the whole set by the same delta, `Shift`-click adds or removes one, `Esc` or a click on empty space clears, and the count line reports `N selected`. Panning stays on the middle button.

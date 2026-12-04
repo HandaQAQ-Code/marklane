@@ -60,6 +60,17 @@ export class MindmapEditorProvider implements vscode.CustomTextEditorProvider {
     return this.context.globalState;
   }
 
+  /** Send a message to the diagram the user is looking at, if there is one. */
+  postToActive(msg: ToWebview): boolean {
+    for (const s of liveSessions) {
+      if (s.document === this.activeDocument) {
+        s.send(msg);
+        return true;
+      }
+    }
+    return false;
+  }
+
   /**
    * Annotations live beside the document, not in it: the Markdown stays a plain
    * note, and a note on a card still belongs to that file rather than the window.
@@ -167,6 +178,11 @@ class EditorSession {
 
   private post(msg: ToWebview) {
     void this.panel.webview.postMessage(msg);
+  }
+
+  /** The same, for a command that has no session of its own. */
+  send(msg: ToWebview) {
+    this.post(msg);
   }
 
   async onMessage(m: FromWebview) {
