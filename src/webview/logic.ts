@@ -4,7 +4,7 @@
  * which document and theme to show, and forwards keys.
  */
 import type { LogicDoc, LogicEdge, LogicNode, LaneKind } from '../shared/swimlane';
-import { parsePdfRef, type PdfRef } from '../shared/pdfRef';
+import { parsePdfRefs, type PdfRef } from '../shared/pdfRef';
 import type { Theme } from './themes';
 import { escapeHtml, renderInline } from './inline';
 import { t } from './i18n';
@@ -113,7 +113,7 @@ export class LogicView {
   private edgeEls = new Map<string, SVGPathElement>();
   private branchEls = new Map<string, SVGPathElement>();
   /** Provenance links by topic id, rebuilt with the layout. */
-  private srcRefs = new Map<string, PdfRef>();
+  private srcRefs = new Map<string, PdfRef[]>();
   private rootEl: HTMLElement | null = null;
   private rootH = 0;
   private rootY = 0;
@@ -634,15 +634,30 @@ export class LogicView {
         )}">${folded ? String(this.countVisible(n)) : '−'}</button>`
       : '';
     // A provenance leaf renders as a chip: the Markdown keeps the link, the card
-    // keeps the page and drops the boilerplate.
-    const pdf = parsePdfRef(n.text);
-    if (pdf) this.srcRefs.set(n.id, pdf);
-    const body = pdf ? n.text.replace(pdf.raw, '').replace(/原文溯源\s*[：:]\s*/g, '').trim() : n.text;
-    const src = pdf
-      ? `<button type="button" class="lg-src" data-src-node="${n.id}" title="${escapeHtml(t('logicOpenPdf'))}">` +
-        `<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M4 1.5h5.5L13 5v9.5H4z" fill="none" stroke="currentColor" stroke-width="1.2"/>` +
-        `<path d="M9.5 1.5V5H13" fill="none" stroke="currentColor" stroke-width="1.2"/></svg>` +
-        `<span>${escapeHtml(pdf.label)}</span></button>`
+    // keeps the page and drops the boilerplate. A comparison often cites two or
+    // three passages of the same paper, one `[P.4](…)` after another.
+    const pdfs = parsePdfRefs(n.text);
+    if (pdfs.length) this.srcRefs.set(n.id, pdfs);
+    let body = n.text;
+    if (pdfs.length) {
+      for (const p of pdfs) body = body.split(p.raw).join('');
+      body = body
+        .replace(/原文溯源\s*[：:]\s*/g, '')
+        .replace(/^[\s|｜/、,，;；]+|[\s|｜/、,，;；]+$/g, '')
+        .trim();
+    }
+    const src = pdfs.length
+      ? `<span class="lg-srcs">${pdfs
+          .map(
+            (p, i) =>
+              `<button type="button" class="lg-src" data-src-node="${n.id}" data-src-idx="${i}" title="${escapeHtml(
+                p.search ? `${t('logicOpenPdf')} · ${p.search}` : t('logicOpenPdf'),
+              )}">` +
+              `<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M4 1.5h5.5L13 5v9.5H4z" fill="none" stroke="currentColor" stroke-width="1.2"/>` +
+              `<path d="M9.5 1.5V5H13" fill="none" stroke="currentColor" stroke-width="1.2"/></svg>` +
+              `<span>${escapeHtml(p.label)}</span></button>`,
+          )
+          .join('')}</span>`
       : '';
     el.innerHTML =
       `${chip ? `<span class="lg-chip">${escapeHtml(chip)}</span>` : ''}` +
@@ -1127,7 +1142,8 @@ export class LogicView {
       const src = t.closest<HTMLElement>('[data-src-node]');
       if (src) {
         e.stopPropagation();
-        const ref = this.srcRefs.get(src.dataset.srcNode!);
+        const refs = this.srcRefs.get(src.dataset.srcNode!);
+        const ref = refs?.[Number(src.dataset.srcIdx ?? 0)];
         if (ref) this.host.openPdf(ref);
         return;
       }

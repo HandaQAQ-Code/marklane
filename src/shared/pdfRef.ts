@@ -45,7 +45,9 @@ export function parsePdfHref(href: string): Pick<PdfRef, 'page' | 'search' | 'po
   // `#page=3"e=word` is a typo for `#page=3&search=word`; treat the quote as a separator.
   const frag = href.slice(at + 1).replace(/["'](?=\w+=)/g, '&');
   const page = /(?:^|&)page=(\d+)/i.exec(frag)?.[1];
-  const search = /(?:^|&)(?:search|q|e)=([^&]*)/i.exec(frag)?.[1];
+  // `quote=` is what several citation tools write, and `text=` what people guess;
+  // all of them mean the phrase to look for on the page.
+  const search = /(?:^|&)(?:search|quote|text|phrase|q|e)=([^&]*)/i.exec(frag)?.[1];
   const pos = /(?:^|&)pos=(\d+)/i.exec(frag)?.[1];
   const out: Pick<PdfRef, 'page' | 'search' | 'pos'> = {};
   if (page) out.page = Number(page);
@@ -56,19 +58,28 @@ export function parsePdfHref(href: string): Pick<PdfRef, 'page' | 'search' | 'po
 
 /** The first PDF link in a topic's text, if it has one. */
 export function parsePdfRef(text: string): PdfRef | null {
+  return parsePdfRefs(text)[0] ?? null;
+}
+
+/**
+ * Every PDF link in a topic, in the order written: a comparison leaf often cites
+ * two or three passages of the same paper, one after the other.
+ */
+export function parsePdfRefs(text: string): PdfRef[] {
+  const out: PdfRef[] = [];
   for (const m of text.matchAll(LINK_RE)) {
     const label = m[1].trim();
     const href = m[2].replace(/^<|>$/g, '');
     if (!isPdfHref(href)) continue;
-    return {
+    out.push({
       label,
       raw: m[0],
       href,
       file: href.split(/[?#]/)[0],
       ...parsePdfHref(href),
-    };
+    });
   }
-  return null;
+  return out;
 }
 
 /**

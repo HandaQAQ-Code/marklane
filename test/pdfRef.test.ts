@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { isPdfHref, parsePdfHref, parsePdfRef, pdfFragment } from '../src/shared/pdfRef';
+import { isPdfHref, parsePdfHref, parsePdfRef, parsePdfRefs, pdfFragment } from '../src/shared/pdfRef';
 
 test('a text-PDF provenance link yields page and phrase', () => {
   const ref = parsePdfRef('原文溯源：[P.4](./paper.pdf#page=4&search=cross-modal%20alignment)');
@@ -32,6 +32,25 @@ test('non-PDF links are ignored, the first PDF link wins', () => {
   assert.equal(isPdfHref('https://example.com/paper'), false);
   const ref = parsePdfRef('[site](https://example.com) and [P.2](./a.pdf#page=2) and [P.5](./b.pdf#page=5)');
   assert.equal(ref?.page, 2);
+});
+
+test('`quote=` is the same fragment as `search=`', () => {
+  // Citation tools write `quote=`; the phrase is what matters, not its key.
+  const href = './一种新颖的基于可见光成像的光伏板缺陷检测深度学习模型.pdf#page=2&quote=identify%20hotspots%20from%20a%20long-distance';
+  assert.deepEqual(parsePdfHref(href), { page: 2, search: 'identify hotspots from a long-distance' });
+  assert.deepEqual(parsePdfHref('x.pdf#page=2&text=a%20b'), { page: 2, search: 'a b' });
+});
+
+test('several PDF links on one topic all survive, in the order written', () => {
+  const text =
+    '- 原文溯源：[P.2](./a.pdf#page=2&quote=identify%20hotspots) | [P.2](./a.pdf#page=2&quote=Deeplab-YOLO%20algorithm) | [P.2](./a.pdf#page=2&quote=tiny%20cracks)';
+  const refs = parsePdfRefs(text);
+  assert.equal(refs.length, 3);
+  assert.deepEqual(
+    refs.map(r => r.search),
+    ['identify hotspots', 'Deeplab-YOLO algorithm', 'tiny cracks'],
+  );
+  assert.ok(refs.every(r => r.page === 2));
 });
 
 test('a link without a fragment is still a provenance link', () => {

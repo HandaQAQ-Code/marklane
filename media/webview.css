@@ -2707,13 +2707,21 @@ button {
   color: var(--lg-muted);
 }
 
-/* Provenance chip: the topic's PDF link, reduced to its page. */
+/* Provenance chips: the topic's PDF links, reduced to their pages. A leaf that
+   cites three passages wraps onto a second row instead of overflowing. */
+.lg-srcs {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+  margin-top: 7px;
+}
+
 .lg-src {
   display: inline-flex;
   align-items: center;
   gap: 4px;
   max-width: 100%;
-  margin-top: 7px;
   padding: 2px 8px 2px 6px;
   border: 1px solid var(--lg-ref);
   border-radius: 999px;

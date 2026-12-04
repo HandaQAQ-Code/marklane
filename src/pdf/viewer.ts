@@ -101,7 +101,8 @@ const STRINGS = {
     actual: 'Actual size',
     invert: 'Invert colours',
     external: 'Open in the editor',
-    notFound: (n: number) => `Phrase not on page ${n} — jumped to the page`,
+    notFound: (n: number) => `Phrase not found — stopped at page ${n}. A scanned page needs &pos= instead.`,
+    foundElsewhere: (found: number, asked: number) => `Found on page ${found}, not ${asked}.`,
     failed: (why: string) => `Cannot open this PDF: ${why}`,
     loading: 'Loading PDF…',
   },
@@ -112,7 +113,8 @@ const STRINGS = {
     actual: '实际大小',
     invert: '反色',
     external: '用编辑器打开',
-    notFound: (n: number) => `第 ${n} 页没找到这句话，已定位到该页`,
+    notFound: (n: number) => `没找到这句话，已停在 P.${n}。扫描版请改用 &pos=。`,
+    foundElsewhere: (found: number, asked: number) => `这句话在第 ${found} 页，不是链接里写的 P.${asked}。`,
     failed: (why: string) => `打不开这个 PDF：${why}`,
     loading: '正在加载 PDF…',
   },
@@ -371,8 +373,12 @@ async function reveal(target: { page?: number; search?: string; pos?: number }) 
   let num = Math.max(1, Math.min(total, target.page ?? 1));
 
   if (target.search) {
-    // A quote that straddles a page break is rare but real: look one page ahead.
-    for (let n = num; n <= Math.min(total, num + 1); n++) {
+    // The page in the link is a human's guess and is often off by one, so the
+    // requested page and the one after it come first, then the rest of the paper.
+    const order = [num, num + 1, ...state.pages.map(p => p.num)].filter(
+      (n, i, all) => n >= 1 && n <= total && all.indexOf(n) === i,
+    );
+    for (const n of order.slice(0, 80)) {
       const p = state.pages[n - 1];
       const rects = await rectsFor(p, target.search);
       if (!rects.length) continue;
@@ -385,6 +391,8 @@ async function reveal(target: { page?: number; search?: string; pos?: number }) 
       updatePager();
       flash(p);
       state.hit = { num, phrase: target.search };
+      const asked = target.page ?? num;
+      if (num !== asked) toast(t().foundElsewhere(num, asked));
       return;
     }
     // Not found: still land on the page the Markdown pointed at.
@@ -394,7 +402,7 @@ async function reveal(target: { page?: number; search?: string; pos?: number }) 
     const p = state.pages[num - 1];
     await paint(p);
     flash(p);
-    toast(t().notFound(num));
+    toast(t().notFound(num), 5000);
     return;
   }
 
